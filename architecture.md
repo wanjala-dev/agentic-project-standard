@@ -94,6 +94,11 @@ Rules:
    just to render a list.
 5. **Composition root:** `application/providers/` wires concrete adapters to ports. It's the
    only place in `application/` allowed to import infrastructure.
+6. **Typed edges: parse, don't validate.** Driving adapters turn untrusted input into typed
+   commands/queries **once**. Inner layers never see raw dicts/JSON. Each use case declares **one
+   input type** and receives nothing else. Where data passes through stages (unresolved →
+   resolved, draft → submitted), give each stage its own type, so skipping a stage fails to compile
+   or type-check.
 
 ## 3. Module layout (full; drop what a lighter style doesn't need)
 
@@ -168,6 +173,9 @@ Cross-cutting, outside modules: `shared_kernel/` (innermost; imports no module),
 - **Domain tests** for aggregates with rich invariants.
 - **Integration tests** for each adapter against the real thing (repository ↔ DB, outbox relay,
   external client against a sandbox or contract), plus a few end-to-end tests per critical flow.
+- **Query-count assertions** on list endpoints and hot paths ("this page takes ≤ 4 queries"), so
+  an N+1 regression fails the build. Reads inside one request go through a batching layer
+  (DataLoader-style), so independent lookups are coalesced.
 - **Architecture tests** enforce §1 and §2 (see `architecture-tests.md`).
 - **Contract tests** for integration events and public APIs other modules or services depend on.
 
@@ -210,4 +218,6 @@ providers → events):
 - Vaughn Vernon, *Implementing Domain-Driven Design* (aggregate rules, ch. 10)
 - microservices.io, *Transactional outbox*: https://microservices.io/patterns/data/transactional-outbox.html
 - Microsoft, *Domain events: design and implementation*: https://learn.microsoft.com/en-us/dotnet/architecture/microservices/microservice-ddd-cqrs-patterns/domain-events-design-implementation
+- Logan Martel, *Shopify's 90-day Storefront Renderer rewrite in Rust* (typed stages, batched IO, behaviour specs, differential testing): https://shopify.engineering/rust
+- Vivek Nair, *Using a "chaos loop" to harden the Claude Docs launch* (invariants, legibility, fault-injection loops): https://claude.dev/blog/chaos-loop-claude-docs-launch/
 - DDD Crew, *Bounded Context Canvas* + *Context Mapping*: https://github.com/ddd-crew/bounded-context-canvas · https://github.com/ddd-crew/context-mapping

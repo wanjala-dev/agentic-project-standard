@@ -1,6 +1,6 @@
 ---
 name: agentic-project-standard
-description: The engineering standard for EVERY new project and for bringing an existing repo up to standard. Covers sizing the project (prototype/service/product), what to set up on day one (AGENTS.md + CLAUDE.md, rules, tests, lint, CI, hooks, ADRs, secrets, lockfiles + update bot), the architecture to follow (modular monolith of DDD bounded contexts with public APIs; Explicit Architecture inside each module to the depth it needs; aggregates, domain events, outbox; all enforced by architecture tests), how to work (worktrees, trunk-based, small PRs, verify-don't-guess, no shortcuts, reuse before build), and the definition-of-done checklist. Use when starting a new project or service, scaffolding a repo, writing a repo's AGENTS.md/CLAUDE.md, adding a new module/bounded context, or reviewing whether a repo meets the standard. Triggers on "new project", "new repo", "scaffold", "bootstrap", "start a service", "set up the repo", "project standard", "is this up to standard".
+description: The engineering standard for EVERY new project and for bringing an existing repo up to standard. Ships tested starters for Python (+ Django, Celery, Postgres add-ons), TypeScript, Go and Rust via an interactive scaffold. Covers sizing the project (prototype/service/product), what to set up on day one (AGENTS.md + CLAUDE.md, rules, tests, lint, CI, hooks, ADRs, secrets, lockfiles + update bot), the architecture to follow (modular monolith of DDD bounded contexts with public APIs; Explicit Architecture inside each module to the depth it needs; aggregates, domain events, outbox; all enforced by architecture tests), how to work (worktrees, trunk-based, small PRs, verify-don't-guess, no shortcuts, reuse before build), and the definition-of-done checklist. Use when starting a new project or service, scaffolding a repo, writing a repo's AGENTS.md/CLAUDE.md, adding a new module/bounded context, or reviewing whether a repo meets the standard. Triggers on "new project", "new repo", "new service in python/typescript/go/rust", "django", "celery", "scaffold", "bootstrap", "start a service", "set up the repo", "project standard", "is this up to standard".
 ---
 
 # Agentic Project Standard
@@ -14,15 +14,18 @@ Supporting files (read when you reach that step):
 - `architecture.md`: modular monolith + DDD (strategic and tactical) + Explicit Architecture:
   module rules, choosing a module's internal style, layout, aggregates/events/outbox, testing
   shape, security, and further reading.
+- `operations.md`: invariants, the hard-to-undo list, telemetry, resilience defaults, the
+  chaos loop, rollout, rewrites, and the agent review workflow.
 - `architecture-tests.md`: how to write the architecture tests (principles, full catalogue,
-  Python + TypeScript implementations, allowlists, strict xfail, CI/hook wiring).
+  Python / TypeScript / Go / Rust implementations, allowlists, strict xfail, CI/hook wiring).
 - `templates/AGENTS.md` + `templates/CLAUDE.md`: agent instructions. AGENTS.md is the
   tool-neutral source (read by Codex, Cursor, Copilot, Claude Code…); CLAUDE.md imports it with
   `@AGENTS.md` and adds Claude-only notes.
-- `templates/adr.md`: the ADR template.
-- `templates/rules/`: starter rule files to copy into `<repo>/.claude/rules/`.
-- `scaffold.sh` + `starter/`: the starter kit. **Copy files from it instead of writing them from
-  scratch**, so every project starts identical (see Part 0).
+- `templates/adr.md`, `templates/rules/`: ADR template and the always-on rule files.
+- `stacks/<language>/RULES.md` (+ `stacks/python/addons/<addon>/RULES.md`): per-language and
+  per-framework rules (Python, TypeScript, Go, Rust; Django, Celery, Postgres).
+- `scaffold.sh` + `starter/common/` + `stacks/`: the starter kit. **Copy files from it instead of
+  writing them from scratch**, so every project starts identical (see Part 0).
 
 ---
 
@@ -59,35 +62,44 @@ Rules for profiles:
 
 ### Scaffold
 ```bash
-~/.claude/skills/agentic-project-standard/scaffold.sh <repo-dir> python <project-name>   # Python service/product
-~/.claude/skills/agentic-project-standard/scaffold.sh <repo-dir> common <project-name>   # any other stack
+~/.claude/skills/agentic-project-standard/scaffold.sh            # interactive: asks language, add-ons, profile, name
+~/.claude/skills/agentic-project-standard/scaffold.sh --lang python --addons django,celery,postgres --profile service ./svc
+~/.claude/skills/agentic-project-standard/scaffold.sh --lang typescript ./web-api
+~/.claude/skills/agentic-project-standard/scaffold.sh --lang go --module github.com/acme/svc ./svc
+~/.claude/skills/agentic-project-standard/scaffold.sh --lang rust ./engine
+~/.claude/skills/agentic-project-standard/scaffold.sh --lang none ./anything   # common kit only
 ```
-It copies the starter kit, **never overwrites existing files** (it lists them as SKIPPED to merge
-by hand), and initializes git on `main` if needed. Safe on existing repos.
+An agent asks the owner for language, add-ons and profile (or uses what they already said),
+then runs the flag form. The scaffold **never overwrites existing files** (it lists them as SKIPPED to
+merge by hand), records the stack and profile in `AGENTS.md`, and initializes git on `main` if
+needed. Safe on existing repos. Prototype drops the architecture tests and the Stop hook.
 
-| Starter file | Purpose |
+| Stack | Tooling in the starter | Architecture tests |
+|---|---|---|
+| **python** | uv + `uv.lock`, ruff, pytest (+ pytest-socket), keyless test guard | `tests/architecture/` (AST scanner) |
+| **typescript** | npm + lockfile, strict tsconfig, ESLint strict-type-checked, Prettier, Vitest (fetch refused in tests), dependency-cruiser | `tests/architecture/` (Vitest + scanner) |
+| **go** | go.mod, golangci-lint v2 (gosec, wrapcheck, errorlint…), `go test -race` | `internal/architecture/` (go/parser) |
+| **rust** | Cargo workspace (crate per module), pinned toolchain, clippy pedantic + no unwrap/panic, `unsafe` forbidden, cargo-deny | `crates/architecture/` (+ compiler-enforced crate visibility) |
+
+| Add-on | Gives you |
 |---|---|
-| `.claude/settings.json` + `.claude/hooks/*.sh` | Push-to-main guard, secret-write guard, format/lint on edit, architecture tests on Stop |
-| `.gitignore`, `.dockerignore`, `.env.example` | Secrets and artifacts out of git and images |
-| `docs/adr/0001-…`, `docs/adr/template.md`, `docs/*/` | Decision records + docs layout |
-| `AGENTS.md`, `CLAUDE.md`, `.claude/rules/*.md` | From `templates/`; fill in AGENTS.md with facts |
-| `docs/architecture/architecture.md`, `context-map.md`, `docs/domain/glossary.md`, `docs/domain/contexts/_canvas-template.md` | The architecture reference + strategic DDD starters |
-| *python:* `pyproject.toml` | Dev-tool ranges (pytest, pytest-socket, ruff); exact pins come from `uv lock`. Lint rules (incl. no blind `except`), test markers, `xfail_strict` |
-| *python:* `.github/dependabot.yml` | Weekly grouped bumps for `uv.lock` and action SHAs, 7-day cooldown |
-| *python:* `tests/conftest.py`, `tests/test_suite_is_keyless.py` | Scrubs live credentials; unit tests can't open network sockets; proof tests |
-| *python:* `tests/architecture/` | Shared import scanner + core architecture tests (layout, layer purity, modules talk only through public APIs, no module cycles, shared kernel innermost, DB-free unit tests, shrink-only allowlist) |
-| *python:* `.github/workflows/pr-checks.yml` | `uv sync --locked` → lint → format → architecture → unit → integration, plus a zizmor workflow audit. Least-privilege permissions, actions pinned by SHA, no persisted checkout credentials |
-| *python:* `components/shared_kernel/` | Where bounded contexts live (`CONTEXTS_PACKAGE` in `tests/architecture/_imports.py`) |
+| **django** (python) | Django rules (settings split, thin views, ORM in infrastructure, zero-downtime migrations) + a test that keeps migrations lock-safe and reversible |
+| **celery** (python) | Celery rules (IDs not objects, acks_late, dispatch after commit, idempotency, retries with jitter, routing SSOT) + canonical config + tests for task names, routes and time limits |
+| **postgres** (any) | Postgres rules: pooling, N+1 + query-count tests, keyset pagination, indexes, constraints, telemetry, migration locks |
 
-After scaffolding: fill in AGENTS.md, write ADR 0002 (stack), start the glossary and context
-map, run `uv lock && uv sync` and commit `uv.lock`, run the tests (they pass on an empty repo),
-verify each hook by piping it a payload (example in each hook's header), and turn on secret
-scanning + push protection, Dependabot alerts and branch protection on the remote. For a
-Prototype, delete `tests/architecture/` and the Stop hook.
+Every stack ships: the common hooks, `.gitignore`/`.dockerignore`/`.env.example`, AGENTS.md
+(+ CLAUDE.md import), rules, ADR 0001 + template, architecture + operations docs, glossary and
+context-map starters, a CI workflow (locked install → format → lint → types → architecture →
+tests, plus a zizmor workflow audit, SHA-pinned actions, least-privilege permissions) and Dependabot
+(grouped, 7-day cooldown).
 
-For non-Python stacks, `common` gives the stack-neutral half. Build the stack-specific half
-(lint config, CI, dependency-cruiser rules from `architecture-tests.md` §4) and, **once it has
-worked in a real project, add it to `starter/<stack>/`** so the next project gets it for free.
+After scaffolding: fill in AGENTS.md (facts, **invariants**, the **hard-to-undo** list), write ADR
+0002 (stack), start the glossary and context map, install and commit the lockfile, run the tests
+(they pass on an empty repo), verify each hook by piping it a payload, and turn on secret scanning +
+push protection, Dependabot alerts and branch protection on the remote.
+
+A new language or framework becomes a stack/add-on here once it has worked in a real project,
+with its own self-test section (`selftest/run.sh`), so the next project gets it for free.
 
 ---
 
@@ -160,7 +172,8 @@ Do all of this before the first feature. Each item is small; skipping it is what
       describe what exists, and label roadmap items as roadmap. Keep it under ~150 lines of
       universal rules. Anything that must *never* happen goes in a hook or CI check, not prose.
       `CLAUDE.md` starts with `@AGENTS.md` (an import, not "go read AGENTS.md").
-- [ ] `.claude/rules/` seeded from `templates/rules/`.
+- [ ] `.claude/rules/` seeded from `templates/rules/` plus the stack's and add-ons' `RULES.md`.
+- [ ] **Invariants** and the **hard-to-undo** list written in AGENTS.md (`operations.md` §1–2).
 
 **Architecture**
 - [ ] Follow `architecture.md`: a modular monolith whose modules are bounded contexts, each
@@ -191,6 +204,8 @@ Do all of this before the first feature. Each item is small; skipping it is what
       the target is Kubernetes. Don't validate network policy on a cluster that doesn't
       enforce it).
 - [ ] `/health` endpoint plus dependency health checks.
+- [ ] Every request, task and query is **named and costed** in telemetry (`operations.md` §3);
+      timeouts and bounds on all IO, pools and queues (`operations.md` §4).
 - [ ] Structured logging: a module-level logger, never `print`, with context IDs on every line,
       `logger.exception` for errors, and **no PII or secrets in logs**. A correlation ID
       propagates across requests and background jobs.
@@ -216,7 +231,8 @@ Do all of this before the first feature. Each item is small; skipping it is what
    which invariants must hold *immediately* (inside one aggregate), which can be eventual
    (domain events). Keep aggregates small; reference others by ID; one aggregate per transaction.
 4. **Build inward-out:** domain model → use case (application service + output ports + unit of
-   work) → adapters (repository, HTTP, consumers). Driving adapters stay thin.
+   work) → adapters (repository, HTTP, consumers). Driving adapters stay thin and **parse input
+   into one typed command/query** at the edge (parse, don't validate).
 5. **Test through the use case** with fakes for the ports (red → green), plus integration tests
    for each adapter against the real thing.
 6. Repositories own query efficiency: eager-load what callers read, never N+1, use indexes
@@ -238,7 +254,8 @@ Do all of this before the first feature. Each item is small; skipping it is what
 - [ ] No unpinned versions, secrets, PII-in-logs, broad excepts or stray files introduced.
 - [ ] Docs/ADR/AGENTS.md updated if behaviour, architecture or setup changed; glossary and
       context map updated if language or boundaries changed.
-- [ ] Single-concern PR with why + how. CI green before merge.
+- [ ] Single-concern PR with why + how. CI green, then an **independent review** (a separate
+      session or person) before merge. Hard-to-undo changes were approved by a human first.
 - [ ] The report to the user states what was verified and what wasn't.
 
 ## Part 5: Agent tooling for the repo (Claude Code)

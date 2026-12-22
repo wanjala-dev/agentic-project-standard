@@ -31,7 +31,11 @@ the architecture is a suggestion that erodes one "just this once" import at a ti
    ship the test as `@pytest.mark.xfail(strict=True, reason="<gap + ticket>")`. When someone
    fixes the gap, the test XPASSes and *fails*, which forces the marker's removal. An invariant
    that silently starts passing is how it rots.
-8. **Every new rule ships with its test.** A rule in `.claude/rules/` or an ADR that says
+8. **Guard the guards.** Every architecture test asserts an *absence*, so a scanner that silently
+   stops finding imports makes the whole suite pass on a broken codebase. The scanner gets its own
+   tests that assert a *presence*: it finds every import form (aliased, relative, deferred,
+   multi-line), ignores comments and strings, and resolves paths correctly. Every starter ships them.
+9. **Every new rule ships with its test.** A rule in `.claude/rules/` or an ADR that says
    "enforced" must point to the test that enforces it. If there's no test, it says "enforced by
    review only".
 
@@ -253,25 +257,22 @@ type = "independence"
 modules = ["src.billing.infrastructure", "src.identity.infrastructure"]
 ```
 
-## 4. TypeScript implementation
+## 4. Other languages (all shipped in `stacks/<language>/files`)
 
-Use **dependency-cruiser** (`.dependency-cruiser.cjs`):
-```js
-module.exports = {
-  forbidden: [
-    { name: "domain-is-pure", severity: "error",
-      from: { path: "^src/[^/]+/domain" },
-      to:   { path: "^src/[^/]+/(infrastructure|api)|node_modules/(react|axios|express|@prisma)" } },
-    { name: "no-cross-context-infra", severity: "error",
-      from: { path: "^src/([^/]+)/" },
-      to:   { path: "^src/([^/]+)/infrastructure", pathNot: "^src/$1/" } },
-    { name: "no-circular", severity: "error", from: {}, to: { circular: true } },
-  ],
-  options: { tsConfig: { fileName: "tsconfig.json" } },
-};
-```
-Run `npx depcruise src --config` in CI. For frontend feature boundaries,
-`eslint-plugin-boundaries` gives the same checks in the editor. Java/Kotlin: ArchUnit.
+- **TypeScript:** `tests/architecture/` runs in Vitest. `scan.ts` is a comment- and string-aware
+  import scanner (static, imports no app code). `boundaries.test.ts` enforces layout, domain
+  purity, application ≠ infrastructure, public `index.ts` only between modules, no module cycles and
+  an innermost shared kernel. `scanner.test.ts` guards the scanner. `dependency-cruiser` adds a
+  graph-level second check in CI.
+- **Go:** `internal/architecture/` uses `go/parser` (imports only) over `internal/modules/<m>/`.
+  The same rules apply; a module's public API is its root package. The compiler already forbids
+  package cycles, so the tests forbid *module*-level cycles. golangci-lint v2 adds depth (gosec,
+  wrapcheck, errorlint…).
+- **Rust:** one crate per module in a workspace, so the **compiler** enforces public APIs (crate
+  visibility) and Cargo forbids crate cycles. `crates/architecture/` tests what the compiler can't:
+  layering inside a module crate (`crate::infrastructure` from `domain`…), internals not exposed as
+  `pub mod`, no IO crates in the domain, and an innermost shared kernel.
+- **Java/Kotlin:** ArchUnit expresses all of the above directly.
 
 ## 5. Wiring
 

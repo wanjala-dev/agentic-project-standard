@@ -1,0 +1,7 @@
+node_modules
+dist
+coverage
+package-lock.json
+# Prose and agent config are not formatted by Prettier (tables and placeholders stay as written).
+*.md
+.claude

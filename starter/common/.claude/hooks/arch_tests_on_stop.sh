@@ -12,7 +12,7 @@ root="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}"
 [ -n "$root" ] && cd "$root" || exit 0
 [ -f .claude/.stop-tests-disabled ] && exit 0
 
-changed=$(git status --porcelain --untracked-files=all 2>/dev/null | grep -E '\.(py|ts|tsx|js|jsx)"?$' || true)
+changed=$(git status --porcelain --untracked-files=all 2>/dev/null | grep -E '\.(py|ts|tsx|js|jsx|go|rs)"?$' || true)
 [ -z "$changed" ] && exit 0
 
 if [ -f .claude/arch-tests.cmd ]; then

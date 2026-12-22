@@ -23,7 +23,7 @@ select = ["E", "W", "F", "I", "B", "C4", "UP", "SIM", "RUF", "BLE"]  # BLE: no b
 ignore = ["E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["components"]
+known-first-party = ["components", "tests"]
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
