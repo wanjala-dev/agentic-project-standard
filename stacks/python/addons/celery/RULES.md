@@ -1,3 +1,8 @@
+---
+paths:
+  - "**/*.py"
+---
+
 # Celery Rules (add-on)
 
 Install: `uv add celery redis` (or your broker's client). The canonical config is

@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        section: [core, python, typescript, go, rust]
+        section: [core, security, python, typescript, go, rust]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,9 +38,6 @@ jobs:
         with:
           go-version: "1.27.5"
           cache: false
-      - name: Install golangci-lint (pinned)
-        if: matrix.section == 'go'
-        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
       - name: Self-test
         env:
           SECTION: ${{ matrix.section }}
@@ -58,5 +55,15 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
+      - name: Pipeline files parse as YAML
+        run: |
+          uv run --no-project --python 3.14 --with pyyaml==6.0.3 python -c "
+          import glob, yaml
+          files = [f for f in glob.glob('ci/**', recursive=True, include_hidden=True) if f.endswith('.yml')]
+          assert len(files) >= 15, files
+          for f in files:
+              yaml.safe_load(open(f))
+          print(len(files), 'pipeline files parse')
+          "
       - name: zizmor (this repo + every starter workflow)
-        run: uvx zizmor==1.33.1 --format=github .github/workflows stacks/*/files/.github/workflows
+        run: uvx zizmor==1.33.1 --format=github .github/workflows ci/github/*/.github/workflows

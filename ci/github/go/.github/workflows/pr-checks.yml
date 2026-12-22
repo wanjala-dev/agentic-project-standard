@@ -1,0 +1,48 @@
+name: PR checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # full history, so the secret scan covers every commit
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # Pinned, checksum-verified tools (gitleaks, osv-scanner, …) into .tools/bin.
+      - name: Install tools
+        run: scripts/install-tools.sh golangci-lint govulncheck
+      # One gate for git hooks, agents and CI: format, lint, types, architecture, tests + coverage, security.
+      - name: Check
+        run: scripts/check.sh
+
+  workflow-security:
+    name: Audit workflows (zizmor)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - name: zizmor
+        run: uvx zizmor==1.33.1 --format=github .github/workflows

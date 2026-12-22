@@ -12,5 +12,5 @@
   ```
 - A fresh worktree starts clean. If it isn't, you branched off the wrong ref.
 - Small, single-concern PRs; the body says why + how. Squash-merge.
-- No AI co-author or attribution trailers on commits or PRs.
+- __AI_ATTRIBUTION__
 - Never use the "allow secret" bypass on push protection. Rewrite the history instead.

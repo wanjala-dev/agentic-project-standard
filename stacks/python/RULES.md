@@ -1,3 +1,9 @@
+---
+paths:
+  - "**/*.py"
+  - "pyproject.toml"
+---
+
 # Python Rules
 
 Stack defaults: Python pinned in `.python-version` (3.14), uv (lockfile + `uv sync --locked`), ruff (lint + format),

@@ -1,3 +1,8 @@
+---
+paths:
+  - "**/*.py"
+---
+
 # Django Rules (add-on)
 
 Install: `uv add django djangorestframework` and `uv add --dev pytest-django django-stubs`.

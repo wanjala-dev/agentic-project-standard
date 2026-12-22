@@ -7,13 +7,14 @@
 """
 
 import ast
+from pathlib import Path
 
 from tests.architecture._imports import ROOT, fmt, rel
 
 CONCURRENT_OPS = {"AddIndexConcurrently", "RemoveIndexConcurrently"}
 
 
-def migration_files():
+def migration_files() -> list[Path]:
     return sorted(
         p for p in ROOT.rglob("migrations/[0-9]*.py") if ".venv" not in p.parts and "site-packages" not in p.parts
     )
@@ -34,7 +35,7 @@ def _sets_atomic_false(tree: ast.Module) -> bool:
     )
 
 
-def check(path, label: str | None = None) -> list[str]:
+def check(path: Path, label: str | None = None) -> list[str]:
     label = label or rel(path)
     tree = ast.parse(path.read_text(encoding="utf-8"))
     problems = []

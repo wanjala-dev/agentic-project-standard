@@ -31,3 +31,9 @@ playwright-report/
 .vscode/
 
 CLAUDE.local.md
+
+# Pinned tools installed by scripts/install-tools.sh
+.tools/
+# Coverage output
+cover.out
+lcov.info

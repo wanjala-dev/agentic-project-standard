@@ -7,9 +7,9 @@ import { builtinModules } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const MODULES_DIR = join(ROOT, 'src', 'modules');
-export const SHARED = new Set(['shared_kernel', 'shared_platform']);
+const SHARED = new Set(['shared_kernel', 'shared_platform']);
 const SKIP = new Set(['node_modules', 'dist', 'coverage', '.git']);
 
 export interface Found {
@@ -19,7 +19,7 @@ export interface Found {
 }
 
 /** Remove comments without touching string contents, so commented-out imports are ignored. */
-export function stripComments(src: string): string {
+function stripComments(src: string): string {
   let out = '';
   let i = 0;
   let quote: string | null = null;

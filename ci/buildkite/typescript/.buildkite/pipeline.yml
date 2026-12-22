@@ -1,0 +1,12 @@
+# One step: the same gate that git hooks and agents run (scripts/check.sh), in a pinned container.
+# Images are pinned by exact tag; Renovate (renovate.json) pins them by digest and proposes updates.
+steps:
+  - label: ":white_check_mark: check"
+    command:
+      - scripts/install-tools.sh
+      - scripts/check.sh
+    plugins:
+      - docker#v5.15.0:
+          image: "node:26.15.1-bookworm"
+          mount-checkout: true
+          propagate-environment: true

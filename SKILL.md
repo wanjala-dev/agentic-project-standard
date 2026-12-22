@@ -24,7 +24,8 @@ Supporting files (read when you reach that step):
 - `templates/adr.md`, `templates/rules/`: ADR template and the always-on rule files.
 - `stacks/<language>/RULES.md` (+ `stacks/python/addons/<addon>/RULES.md`): per-language and
   per-framework rules (Python, TypeScript, Go, Rust; Django, Celery, Postgres).
-- `scaffold.sh` + `starter/common/` + `stacks/`: the starter kit. **Copy files from it instead of
+- `TOOLS.md`: every tool the kit uses and its license.
+- `scaffold.sh` + `starter/` + `stacks/` + `ci/`: the starter kit. **Copy files from it instead of
   writing them from scratch**, so every project starts identical (see Part 0).
 
 ---
@@ -43,9 +44,9 @@ wastes time, and the agent then follows ceremony nobody needs.
 | Lint + format + some tests | Yes | Yes | Yes |
 | Hooks (push guard, secret guard, format) | Yes | Yes | Yes |
 | AGENTS.md (+ CLAUDE.md import) + rules | Short | Full | Full |
-| Modules with public APIs (`architecture.md` §1) | No: one package, but keep IO out of the core logic | Yes, even with one module | Yes |
-| Inside a module (`architecture.md` §2) | Simple functions | Style by complexity: full layers only for the core | Same; tactical DDD (aggregates, events, outbox) in core modules |
-| Strategic DDD docs | No | Glossary + context map | Glossary + context map + a canvas per context; EventStorming for the core |
+| Module boundaries + architecture tests (`architecture.md` §1) | No: one package, but keep IO out of the core logic | Yes, even with one module | Yes |
+| Inside a module (`architecture.md` §2) | Simple functions | As simple as the module allows: a use case calling a repository is fine | Style by complexity; tactical DDD (aggregates, events, outbox) where rules are complex |
+| Strategic DDD docs (`--ddd`) | No | Opt in when the domain is complex | Glossary + context map + a canvas per context |
 | Architecture tests | No | Core set (starter kit) | Core set + invariants + security (catalogue E/F) |
 | ADRs | No | Stack + contested decisions | Every binding decision |
 | CI | Lint + tests | Full pipeline | Full pipeline + dependency/image scanning |
@@ -62,41 +63,62 @@ Rules for profiles:
 
 ### Scaffold
 ```bash
-~/.claude/skills/agentic-project-standard/scaffold.sh            # interactive: asks language, add-ons, profile, name
-~/.claude/skills/agentic-project-standard/scaffold.sh --lang python --addons django,celery,postgres --profile service ./svc
-~/.claude/skills/agentic-project-standard/scaffold.sh --lang typescript ./web-api
-~/.claude/skills/agentic-project-standard/scaffold.sh --lang go --module github.com/acme/svc ./svc
-~/.claude/skills/agentic-project-standard/scaffold.sh --lang rust ./engine
-~/.claude/skills/agentic-project-standard/scaffold.sh --lang none ./anything   # common kit only
+scaffold.sh                                   # interactive: language, add-ons, profile, CI, name
+scaffold.sh --lang python --addons django,celery,postgres --profile service ./svc
+scaffold.sh --lang typescript --ci gitlab ./web-api
+scaffold.sh --lang go --module github.com/acme/svc --ci buildkite ./svc
+scaffold.sh --lang rust --profile product ./engine
+scaffold.sh --lang none ./anything            # common kit only
+scaffold.sh --lang go --json --dry-run ./svc  # machine-readable plan, nothing written
 ```
-An agent asks the owner for language, add-ons and profile (or uses what they already said),
-then runs the flag form. The scaffold **never overwrites existing files** (it lists them as SKIPPED to
-merge by hand), records the stack and profile in `AGENTS.md`, and initializes git on `main` if
-needed. Safe on existing repos. Prototype drops the architecture tests and the Stop hook.
+(`scaffold.sh` is in this skill's directory.) An agent asks the owner for language, add-ons, profile
+and CI system (or uses what they already said), then runs the flag form; `--json` gives it the list of
+copied and skipped files and the next steps. The scaffold **never overwrites existing files** (they
+are listed as skipped, to merge by hand), records the choices in `AGENTS.md` and
+`.agentic-standard.json` (with the standard's version), and initializes git on `main` if needed.
 
-| Stack | Tooling in the starter | Architecture tests |
+| Option | Choices (default first) |
+|---|---|
+| `--lang` | python, typescript, go, rust, none |
+| `--addons` | django, celery (python); postgres (any) |
+| `--profile` | service, prototype, product |
+| `--ci` | github, gitlab, buildkite, none |
+| `--ddd` / `--no-ddd` | glossary, context map and context canvas; on by default only for `product` |
+| `--ai-attribution`, `--python`, `--line-length` | house preferences: `none`, `3.14`, per-language default |
+
+**One gate everywhere: `scripts/check.sh`.** Git hooks (lefthook), agents and every CI system run
+the same script: locked install → format → lint → types → architecture tests → tests with a coverage
+floor (80%) → security. `scripts/check.sh format lint` runs chosen steps. CI files are a few lines
+that call it, so changing CI provider changes one small file.
+
+| Stack | Gate steps beyond the common ones | Architecture tests |
 |---|---|---|
-| **python** | uv + `uv.lock`, ruff, pytest (+ pytest-socket), keyless test guard | `tests/architecture/` (AST scanner) |
-| **typescript** | npm + lockfile, strict tsconfig, ESLint strict-type-checked, Prettier, Vitest (fetch refused in tests), dependency-cruiser | `tests/architecture/` (Vitest + scanner) |
-| **go** | go.mod, golangci-lint v2 (gosec, wrapcheck, errorlint…), `go test -race` | `internal/architecture/` (go/parser) |
-| **rust** | Cargo workspace (crate per module), pinned toolchain, clippy pedantic + no unwrap/panic, `unsafe` forbidden, cargo-deny | `crates/architecture/` (+ compiler-enforced crate visibility) |
+| **python** | ruff (incl. security rules), mypy strict, pytest + coverage, tests can't reach the network | `tests/architecture/` |
+| **typescript** | Prettier, ESLint strict-type-checked, `tsc` strict, knip (dead code), Vitest + coverage, dependency-cruiser | `tests/architecture/` |
+| **go** | gofmt, `go vet`, golangci-lint, race detector + coverage, **govulncheck** | `internal/architecture/` |
+| **rust** | rustfmt, clippy pedantic (no unwrap/panic, `unsafe` forbidden), coverage, **cargo-deny** | `crates/architecture/` + compiler-enforced crate visibility |
+
+**Security, on every stack:** `scripts/security.sh` runs **gitleaks** (secrets in the working tree,
+staged changes and history) and **osv-scanner** (known-vulnerable dependencies in any lockfile).
+`scripts/install-tools.sh` installs them pinned and SHA-256-verified into `.tools/bin`. All are open
+source and free for commercial use (see `TOOLS.md`). Exceptions need a reason and an expiry
+(`.gitleaksignore`, `osv-scanner.toml`).
 
 | Add-on | Gives you |
 |---|---|
-| **django** (python) | Django rules (settings split, thin views, ORM in infrastructure, zero-downtime migrations) + a test that keeps migrations lock-safe and reversible |
-| **celery** (python) | Celery rules (IDs not objects, acks_late, dispatch after commit, idempotency, retries with jitter, routing SSOT) + canonical config + tests for task names, routes and time limits |
-| **postgres** (any) | Postgres rules: pooling, N+1 + query-count tests, keyset pagination, indexes, constraints, telemetry, migration locks |
+| **django** (python) | Django rules + a test that keeps migrations lock-safe and reversible |
+| **celery** (python) | Celery rules + canonical config + tests for task names, routes and time limits |
+| **postgres** (any) | Postgres rules: pooling, N+1 + query-count tests, indexes, constraints, migration locks |
 
-Every stack ships: the common hooks, `.gitignore`/`.dockerignore`/`.env.example`, AGENTS.md
-(+ CLAUDE.md import), rules, ADR 0001 + template, architecture + operations docs, glossary and
-context-map starters, a CI workflow (locked install → format → lint → types → architecture →
-tests, plus a zizmor workflow audit, SHA-pinned actions, least-privilege permissions) and Dependabot
-(grouped, 7-day cooldown).
+Agent guardrails (Claude Code): `settings.json` denies reading `.env` files and force pushes; hooks
+block pushes to `main` (including `--all`, `--mirror`, quoted refs, `gh api` ref writes), block writes
+to secrets and `.git/` (file tools and shell), format edited files, and run the architecture tests
+when the agent stops. Guard hooks **fail closed** if they can't parse their input.
 
 After scaffolding: fill in AGENTS.md (facts, **invariants**, the **hard-to-undo** list), write ADR
-0002 (stack), start the glossary and context map, install and commit the lockfile, run the tests
-(they pass on an empty repo), verify each hook by piping it a payload, and turn on secret scanning +
-push protection, Dependabot alerts and branch protection on the remote.
+0002 (stack), commit the lockfile, run `scripts/install-tools.sh` and `scripts/check.sh` (it passes
+on an empty repo), and protect `main` on the git host (require the check; turn on secret scanning and
+update-bot alerts where the host has them).
 
 A new language or framework becomes a stack/add-on here once it has worked in a real project,
 with its own self-test section (`selftest/run.sh`), so the next project gets it for free.
@@ -157,7 +179,8 @@ Do all of this before the first feature. Each item is small; skipping it is what
 - [ ] Secrets come only from env vars or a secret manager. `.env.example` lists every key with
       empty or fake values. Never commit secrets, and never use a "allow this secret" bypass;
       fix the history instead.
-- [ ] Secret scanning + push protection are on for the remote. Dependabot alerts are on.
+- [ ] Secrets are scanned locally and in CI (gitleaks). Where the host offers it, also turn on its
+      own secret scanning, push protection and vulnerability alerts.
 - [ ] A hook blocks agent writes to `.env*`, key files and `.git/` (see Part 5).
 
 **Layout & docs**
@@ -179,8 +202,8 @@ Do all of this before the first feature. Each item is small; skipping it is what
 - [ ] Follow `architecture.md`: a modular monolith whose modules are bounded contexts, each
       owning its data and exposing a small public API. Inside, Explicit Architecture layers to
       the depth the module needs (full for core, lighter for supporting/generic).
-- [ ] Strategic design written down (Service+): `docs/domain/glossary.md` and
-      `docs/architecture/context-map.md` with each context's type (core/supporting/generic).
+- [ ] If the domain is complex (always for Product; `--ddd`): strategic design written down in
+      `docs/domain/glossary.md` and `docs/architecture/context-map.md`. A CRUD service doesn't need it.
 - [ ] Architecture tests exist from the first commit, even when there's only one module
       (`architecture-tests.md`: at least the structure, layer, boundary and test-hygiene sets).
 - [ ] Feature flags exist from day one, so unfinished capabilities ship dark.
@@ -193,11 +216,13 @@ Do all of this before the first feature. Each item is small; skipping it is what
       E2E (Playwright) once there is a UI.
 - [ ] The test suite **cannot reach paid or live external services**: fake credentials pinned in
       test settings, and network clients that refuse live calls. Prove it with a test.
-- [ ] CI on every PR: locked install → lint + format check → architecture tests → unit →
-      integration → build. CI runs keyless, with least-privilege `permissions:`, and audits its
-      own workflows (zizmor).
+- [ ] **One gate, `scripts/check.sh`,** run by git hooks, agents and CI: locked install → format →
+      lint → types → architecture tests → tests with a coverage floor → security (secrets +
+      vulnerable dependencies). CI runs keyless with least privilege; GitHub workflows are audited
+      by zizmor.
 - [ ] Dependency update bot configured (Dependabot or Renovate) for packages and CI actions.
-- [ ] Pre-commit or agent hooks run format/lint on edited files.
+- [ ] Git hooks (lefthook) run the fast checks + a staged-secret scan before commit and the full gate
+      before push; agent hooks format edited files.
 
 **Runtime & ops**
 - [ ] One documented command to run it locally, with prod-like topology (containers; k3d/kind if
@@ -219,12 +244,13 @@ Do all of this before the first feature. Each item is small; skipping it is what
       in the UI or a single door.
 - [ ] Append-only audit log for security-relevant actions.
 - [ ] Rate limiting on auth and public endpoints. Sensitive parameters are scrubbed from error reports.
-- [ ] Dependency and image scanning in CI.
+- [ ] Dependency scanning in the gate (osv-scanner; plus govulncheck / cargo-deny); image scanning
+      once you ship containers.
 
 ## Part 3: Building features
 
-1. **Language first.** Name the concept with the glossary's terms. Add new terms to
-   `docs/domain/glossary.md` in the same PR.
+1. **Language first.** Name the concept in the domain's own terms, used the same way in code, UI and
+   docs. If the project keeps a glossary (`--ddd`), add new terms to it in the same PR.
 2. **Find the module.** Create a new one only when the concept belongs to a different language
    or consistency boundary. Then update the context map and write its canvas.
 3. **Pick the module's style** (`architecture.md` §2). For core logic, design the aggregate:
@@ -248,8 +274,8 @@ Do all of this before the first feature. Each item is small; skipping it is what
 ## Part 4: Definition of done (check before calling anything finished)
 
 - [ ] It was run and observed working end to end on the **intended** path, not a side door.
-- [ ] Tests added/updated; architecture + unit + integration all green locally.
-- [ ] Lint, format and type checks are clean.
+- [ ] Tests added/updated, and **`scripts/check.sh` passes** locally (format, lint, types,
+      architecture, tests + coverage, security).
 - [ ] No new boundary violations, and no baselining of a real violation to make a test pass.
 - [ ] No unpinned versions, secrets, PII-in-logs, broad excepts or stray files introduced.
 - [ ] Docs/ADR/AGENTS.md updated if behaviour, architecture or setup changed; glossary and

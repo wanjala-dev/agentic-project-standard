@@ -1,0 +1,17 @@
+# One job: the same gate that git hooks and agents run (scripts/check.sh).
+# Images are pinned by exact tag; Renovate (renovate.json) pins them by digest and proposes updates.
+stages: [check]
+
+check:
+  stage: check
+  image: python:__PYTHON_VERSION__-bookworm
+  variables:
+    GIT_DEPTH: "0" # full history, so the secret scan covers every commit
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  before_script:
+    - pip install --quiet --root-user-action=ignore "uv==0.14.0"
+    - scripts/install-tools.sh
+  script:
+    - scripts/check.sh
