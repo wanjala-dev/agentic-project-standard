@@ -17,35 +17,63 @@ Run one command, answer a few questions, and get a repo where the rules are **en
   architecture tests, tests with a coverage floor, and security scans.
 - **Architecture tests** that fail with the file, the line and the fix when a module boundary is crossed.
 - **Security by default, with free open-source tools:** gitleaks (secrets), osv-scanner (vulnerable
-  dependencies), govulncheck, cargo-deny, all installed pinned and checksum-verified. See [TOOLS.md](TOOLS.md).
+  dependencies), govulncheck, cargo-deny, all installed pinned and checksum-verified. See [TOOLS.md](skills/agentic-project-standard/TOOLS.md).
 - **Agent guardrails:** hooks that block pushes to `main` and writes to secrets, and fail closed.
 - **Your CI:** GitHub Actions, GitLab CI or Buildkite, each a few lines that call the gate.
 
 | Path | What |
 |---|---|
-| `SKILL.md` | The standard: size profiles, working rules, day-one checklist, definition of done |
-| `architecture.md`, `operations.md`, `architecture-tests.md` | The reasoning: module rules and DDD, running it in production, how the tests work |
-| `stacks/` | Tested starters for **python** (+ **django**, **celery**, **postgres** add-ons), **typescript**, **go**, **rust** |
-| `starter/`, `templates/`, `ci/` | Stack-neutral files: hooks, scripts, `AGENTS.md`, rules, CI for each provider |
-| `scaffold.sh` | Interactive (or flag-driven) project scaffold; never overwrites |
+| `skills/agentic-project-standard/SKILL.md` | The standard: size profiles, working rules, day-one checklist, definition of done |
+| `…/architecture.md`, `operations.md`, `architecture-tests.md` | The reasoning: module rules and DDD, running it in production, how the tests work |
+| `…/stacks/` | Tested starters for **python** (+ **django**, **celery**, **postgres** add-ons), **typescript**, **go**, **rust** |
+| `…/starter/`, `templates/`, `ci/` | Stack-neutral files: hooks, scripts, `AGENTS.md`, rules, CI for each provider |
+| `scaffold.sh`, `doctor.sh` | Scaffold a project (never overwrites); check any repo against the standard |
 | `selftest/run.sh` | Proves the gate passes when clean and that every planted problem is caught |
 
-## Use it
+## Install
 
+**Claude Code plugin** (recommended):
+```
+/plugin marketplace add wanjala-dev/agentic-project-standard
+/plugin install agentic-project-standard@agentic-project-standard
+```
+or in one step on Claude Code 2.1.275+: `/plugin install agentic-project-standard --marketplace wanjala-dev/agentic-project-standard`
+
+Then ask Claude to "start a new Go service to the project standard", or run
+`/agentic-project-standard:doctor` in an existing repo.
+
+**Any other agent, or no agent** (plain scripts):
 ```bash
-git clone https://github.com/wanjala-dev/agentic-project-standard.git ~/.claude/skills/agentic-project-standard
-
-~/.claude/skills/agentic-project-standard/scaffold.sh            # interactive
-~/.claude/skills/agentic-project-standard/scaffold.sh --lang python --addons django,celery,postgres ./my-service
-~/.claude/skills/agentic-project-standard/scaffold.sh --lang typescript --ci gitlab ./my-api
-~/.claude/skills/agentic-project-standard/scaffold.sh --lang go --module github.com/me/svc --ci buildkite ./svc
-~/.claude/skills/agentic-project-standard/scaffold.sh --lang rust ./engine
+git clone https://github.com/wanjala-dev/agentic-project-standard.git
+agentic-project-standard/scaffold.sh            # interactive
+agentic-project-standard/scaffold.sh --lang python --addons django,celery,postgres ./my-service
+agentic-project-standard/scaffold.sh --lang typescript --ci gitlab ./my-api
+agentic-project-standard/scaffold.sh --lang go --module github.com/me/svc --ci buildkite ./svc
+agentic-project-standard/scaffold.sh --lang rust ./engine
+agentic-project-standard/doctor.sh ./existing-repo      # what would it take to meet the standard?
 ```
 Then, in the new repo: `scripts/install-tools.sh && scripts/check.sh`.
+
+## What makes it agentic
+
+- **Agents get fast, exact feedback.** Architecture tests and the gate fail with the file, the line
+  and the fix; hooks feed lint errors and boundary violations back to the agent as it works.
+- **Rules are enforced, and the guards fail closed.** One set of guard scripts is wired for Claude
+  Code, Codex, Cursor, Copilot and Gemini. Claude Code also gets permission rules.
+- **Machine-readable everywhere:** `scaffold.sh --json --dry-run`, `doctor.sh --json`,
+  `scripts/wt.sh claims --json`, `scripts/check.sh --list`.
+- **Parallel agents don't collide:** `scripts/wt.sh` gives each task a worktree and a claim on its paths.
+- **Independent review:** a reviewer subagent with fresh context (`/review`).
+- **Small always-on context:** a short `AGENTS.md`; stack rules load only for matching files.
+- **Measured:** see [Does it help?](#does-it-help) below.
 
 Module boundaries and architecture tests are on by default. The fuller DDD material (glossary,
 context map) is opt-in with `--ddd`, or automatic for `--profile product`. House preferences
 (`--python`, `--line-length`, `--ai-attribution`) have defaults you can change.
+
+## Does it help?
+
+_Results of the with/without evaluation go here (see `evals/`)._
 
 ## Changing the standard
 

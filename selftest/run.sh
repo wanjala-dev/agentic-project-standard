@@ -58,12 +58,12 @@ section_core() {
   [ ! -e "$p/addons/docs/architecture/architecture.md" ] && [ -f "$p/addons/docs/architecture/README.md" ] \
     && ! grep -q '__' "$p/addons/docs/architecture/README.md" && ok "a short architecture summary is copied, not the full docs"
   scaffold --lang go --profile product "$p/prod" && [ -f "$p/prod/docs/domain/glossary.md" ] && grep -q 'glossary' "$p/prod/AGENTS.md" && ok "product profile turns DDD docs on"
-  [ "$(jq -r '.version + " " + .lang + " " + .profile' "$p/prod/.agentic-standard.json")" = "$(cat "$here/VERSION") go product" ] && ok "version stamp written" || bad "version stamp"
+  [ "$(jq -r '.version + " " + .lang + " " + .profile' "$p/prod/.agentic-standard.json")" = "$(cat "$here/skills/agentic-project-standard/VERSION") go product" ] && ok "version stamp written" || bad "version stamp"
   for c in github gitlab buildkite none; do scaffold --lang typescript --ci $c "$p/ci-$c"; done
   [ -f "$p/ci-github/.github/workflows/pr-checks.yml" ] && [ -f "$p/ci-github/.github/dependabot.yml" ] && [ ! -e "$p/ci-github/renovate.json" ] \
-    && [ -f "$p/ci-gitlab/.gitlab-ci.yml" ] && [ -f "$p/ci-gitlab/renovate.json" ] && [ ! -e "$p/ci-gitlab/.github" ] \
+    && [ -f "$p/ci-gitlab/.gitlab-ci.yml" ] && [ -f "$p/ci-gitlab/renovate.json" ] && [ ! -e "$p/ci-gitlab/.github/workflows" ] \
     && [ -f "$p/ci-buildkite/.buildkite/pipeline.yml" ] && [ -f "$p/ci-buildkite/renovate.json" ] \
-    && [ ! -e "$p/ci-none/.github" ] && [ ! -e "$p/ci-none/renovate.json" ] && ok "--ci writes the right files for github, gitlab, buildkite, none" || bad "--ci file sets"
+    && [ ! -e "$p/ci-none/.github/workflows" ] && [ ! -e "$p/ci-none/renovate.json" ] && ok "--ci writes the right files for github, gitlab, buildkite, none" || bad "--ci file sets"
   grep -rq 'scripts/check.sh' "$p/ci-github/.github/workflows/pr-checks.yml" "$p/ci-gitlab/.gitlab-ci.yml" "$p/ci-buildkite/.buildkite/pipeline.yml" && ok "every pipeline calls scripts/check.sh"
   scaffold --lang python --ci gitlab --python 3.13 --line-length 100 --ai-attribution allowed "$p/prefs"
   grep -q 'python:3.13-bookworm' "$p/prefs/.gitlab-ci.yml" && grep -q '>=3.13' "$p/prefs/pyproject.toml" && grep -q 'line-length = 100' "$p/prefs/pyproject.toml" \
@@ -121,6 +121,55 @@ section_core() {
     ln -sf "$(command -v python3)" "$nj/python3"; rm "$nj/grep"
     expect_exit "with a required tool missing, the push guard fails closed" 2 "$(hook_nj block_push_to_main.sh "$(cmdjson 'git push origin feat/x')")"
   else skip "fail-closed checks (couldn't build a PATH without jq)"; fi
+  echo "== core: the same guards under other agents' payload shapes"
+  local P=block_push_to_main.sh Wr=block_sensitive_writes.sh patch
+  expect_exit "copilot (toolArgs as a JSON string): push to main blocked" 2 "$(hook $P "$(jq -n --arg d "$p" '{toolName:"bash",toolArgs:"{\"command\":\"git push origin main\"}",cwd:$d}')")"
+  expect_exit "copilot (toolArgs as an object): push to main blocked"     2 "$(hook $P "$(jq -n --arg d "$p" '{toolName:"bash",toolArgs:{command:"git push origin main"},cwd:$d}')")"
+  expect_exit "copilot: feature push allowed"                             0 "$(hook $P "$(jq -n --arg d "$p" '{toolName:"bash",toolArgs:{command:"git push origin feat/x"},cwd:$d}')")"
+  expect_exit "copilot: edit of .env blocked"                             2 "$(hook $Wr '{"toolName":"edit","toolArgs":{"path":".env"}}')"
+  expect_exit "cursor preToolUse: push --all blocked"                     2 "$(hook $P "$(jq -n --arg d "$p" '{tool_name:"Shell",tool_input:{command:"git push --all origin"},workspace_roots:[$d]}')")"
+  expect_exit "cursor beforeShellExecution: push to main blocked"         2 "$(hook $P "$(jq -n --arg d "$p" '{command:"git push origin main",cwd:$d}')")"
+  expect_exit "gemini run_shell_command: shell write to .env blocked"     2 "$(hook $Wr '{"tool_name":"run_shell_command","tool_input":{"command":"echo K=v > .env"}}')"
+  expect_exit "gemini write_file: .env blocked"                           2 "$(hook $Wr '{"tool_name":"write_file","tool_input":{"file_path":"/x/.env"}}')"
+  expect_exit "gemini replace: source file allowed"                       0 "$(hook $Wr '{"tool_name":"replace","tool_input":{"file_path":"/x/app.py"}}')"
+  patch=$(printf '*** Begin Patch\n*** Update File: src/app.py\n@@\n-a\n+b\n*** Add File: config/.env.production\n+K=v\n*** End Patch')
+  expect_exit "codex apply_patch touching .env.production blocked"        2 "$(hook $Wr "$(jq -n --arg c "$patch" '{tool_name:"apply_patch",tool_input:{command:$c}}')")"
+  patch=$(printf '*** Begin Patch\n*** Update File: src/app.py\n@@\n-a\n+b\n*** End Patch')
+  expect_exit "codex apply_patch on a source file allowed"                0 "$(hook $Wr "$(jq -n --arg c "$patch" '{tool_name:"apply_patch",tool_input:{command:$c}}')")"
+  local cfg okc=true
+  for cfg in .codex/hooks.json .cursor/hooks.json .github/hooks/agent-guards.json .gemini/settings.json; do
+    jq -e . "$cfg" >/dev/null 2>&1 && grep -q 'block_push_to_main.sh' "$cfg" && grep -q 'block_sensitive_writes.sh' "$cfg" || { okc=false; bad "agent config $cfg"; }
+  done; $okc && ok "hook configs for codex, cursor, copilot and gemini are valid JSON and call both guards"
+  [ -f .claude/agents/reviewer.md ] && [ -f .claude/commands/review.md ] && [ -f .claude/commands/new-module.md ] && ok "reviewer subagent and /review, /new-module commands are present"
+  scaffold --lang none --agents claude,codex "$tmp/core/agents" && [ -d "$tmp/core/agents/.codex" ] && [ ! -e "$tmp/core/agents/.cursor" ] && [ ! -e "$tmp/core/agents/.gemini" ] && ok "--agents limits which agent configs are written"
+
+  echo "== core: worktree claims"
+  local w1
+  w1=$(scripts/wt.sh new invoices --paths "components/billing/**,docs/billing.md" 2>/dev/null) && [ "$(git -C "$w1" rev-parse --abbrev-ref HEAD)" = feat/invoices ] && ok "wt.sh new creates a worktree on feat/<name>" || bad "wt.sh new"
+  scripts/wt.sh new refunds --paths "components/billing/application/**" >/dev/null 2>&1; expect_exit "an overlapping claim is refused" 3 $?
+  scripts/wt.sh new search --paths "components/search/**" >/dev/null 2>&1; expect_exit "a non-overlapping claim is accepted" 0 $?
+  [ "$( (cd "$w1" && scripts/wt.sh claims --json) | jq -r 'map(.name) | sort | join(",")')" = "invoices,search" ] && ok "claims are visible from every worktree (--json)" || bad "claims --json"
+  scripts/wt.sh done invoices >/dev/null && scripts/wt.sh done search >/dev/null && [ "$(scripts/wt.sh claims)" = "no active claims" ] && [ ! -d "$w1" ] && ok "wt.sh done removes the worktree and the claim" || bad "wt.sh done"
+
+  echo "== core: doctor"
+  "$here/doctor.sh" --json . > "$tmp/doc.json"; expect_exit "doctor fails a fresh scaffold (AGENTS.md unfilled, no lockfile)" 1 $?
+  [ "$(jq -r '[.checks[] | select(.status == "fail") | .id] | sort | join(",")' "$tmp/doc.json")" = "agents-md,lockfile" ] && ok "doctor names exactly those two failures, each with a fix" || bad "doctor failures: $(jq -c '[.checks[] | select(.status == "fail") | .id]' "$tmp/doc.json")"
+  sed -i.bak -E 's/<(One paragraph|e\.g\.|name —|one command|Add versions|Traps that)[^>]*>/filled in/' AGENTS.md && rm -f AGENTS.md.bak; touch uv.lock; git add -A >/dev/null
+  "$here/doctor.sh" --json . > "$tmp/doc.json"; expect_exit "doctor passes once those are fixed" 0 $?
+  git rm -q --cached uv.lock; rm uv.lock; git checkout -q AGENTS.md 2>/dev/null
+  sed -i.bak 's/"version": "[^"]*"/"version": "0.0.1"/' .agentic-standard.json && rm -f .agentic-standard.json.bak
+  [ "$("$here/doctor.sh" --json . | jq -r '.checks[] | select(.id == "version") | .status')" = warn ] && ok "doctor warns when the project is behind the standard's version" || bad "doctor version drift"
+  git checkout -q .agentic-standard.json 2>/dev/null
+  local bare="$tmp/bare"; mkdir -p "$bare/.github/workflows"
+  ( cd "$bare" && git init -q -b main && gitinit && printf '{"name":"x"}\n' > package.json && printf 'K=v\n' > .env \
+    && printf 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n' > .github/workflows/ci.yml && commit_all )
+  "$here/doctor.sh" --json "$bare" > "$tmp/doc.json"
+  [ "$(jq -r '.scaffolded == false and .lang == "typescript" and ([.checks[] | select(.status == "fail") | .id] | contains(["actions-pinned", "tracked-secrets", "gate", "ci"]))' "$tmp/doc.json")" = true ] \
+    && ok "doctor audits an existing, never-scaffolded repo (unpinned action, committed .env, no gate)" || bad "doctor on a bare repo"
+  if command -v claude >/dev/null 2>&1; then
+    quiet claude plugin validate "$here" --strict && ok "claude plugin validate --strict passes" || { bad "plugin validation"; show_log; }
+  else skip "plugin validation (claude CLI not installed)"; fi
+
   [ "$(jq '[.permissions.deny[] | select(startswith("Read(.env") or startswith("Bash(git push --force"))] | length >= 2' .claude/settings.json)" = true ] \
     && ok "settings.json denies reading .env files and force pushes" || bad "permissions block missing"
   if command -v uv >/dev/null 2>&1 && quiet uv lock && quiet uv sync --locked; then
@@ -190,6 +239,7 @@ section_python() {
   quiet scripts/install-tools.sh || { bad "install-tools"; show_log; }
   commit_all
   gate_clean
+  quiet scripts/new-module.sh orders --domain && quiet scripts/check.sh && ok "new-module creates a module that passes the whole gate" || { bad "new-module + gate"; show_log; }
   local C=components A="uv run pytest tests/architecture -q -p no:cacheprovider"
   mkdir -p $C/billing/{domain/model,application/use_cases,application/providers,infrastructure} $C/identity/{application,domain} $C/shipping/application
   touch $C/{billing,identity,shipping}/__init__.py
@@ -230,6 +280,7 @@ section_typescript() {
   quiet scripts/install-tools.sh || { bad "install-tools"; show_log; }
   commit_all
   gate_clean
+  quiet scripts/new-module.sh orders --domain && quiet scripts/check.sh && ok "new-module creates a module that passes the whole gate" || { bad "new-module + gate"; show_log; }
   local M=src/modules A="npm run -s test:arch"
   mkdir -p $M/billing/{domain,application/providers,infrastructure} $M/identity/{application,domain}
   printf 'export {};\n' > $M/billing/index.ts; printf 'export {};\n' > $M/identity/index.ts
@@ -265,6 +316,7 @@ section_go() {
   quiet scripts/install-tools.sh golangci-lint govulncheck && ok "install-tools (golangci-lint, govulncheck)" || { bad "install-tools"; show_log; }
   commit_all
   gate_clean
+  quiet scripts/new-module.sh orders --domain && quiet scripts/check.sh && ok "new-module creates a module that passes the whole gate" || { bad "new-module + gate"; show_log; }
   local M=internal/modules A="go test ./internal/architecture/..." P="example.com/demo/internal"
   mkdir -p $M/billing/{domain,application/providers,infrastructure} $M/identity/{application,domain}
   printf 'package billing\n' > $M/billing/billing.go; printf 'package identity\n' > $M/identity/identity.go
@@ -297,6 +349,7 @@ section_rust() {
   quiet scripts/install-tools.sh cargo-deny cargo-llvm-cov && ok "install-tools (cargo-deny, cargo-llvm-cov)" || { bad "install-tools"; show_log; }
   commit_all
   gate_clean
+  quiet scripts/new-module.sh orders --domain && quiet scripts/check.sh && ok "new-module creates a module that passes the whole gate" || { bad "new-module + gate"; show_log; }
   local A="cargo test -q -p architecture"
   mkdir -p crates/billing/src/{domain,application/providers,infrastructure}
   printf '[package]\nname = "billing"\nversion.workspace = true\nedition.workspace = true\nrust-version.workspace = true\npublish.workspace = true\n\n[lints]\nworkspace = true\n' > crates/billing/Cargo.toml

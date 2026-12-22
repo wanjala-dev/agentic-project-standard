@@ -21,9 +21,9 @@ simple CRUD; add a domain model (entities, value objects, invariants) when rules
 `scripts/new-module.sh <name>` creates a module that already passes the architecture tests.
 
 ## Read more (full standard)
-- [Architecture](https://github.com/wanjala-dev/agentic-project-standard/blob/v__STANDARD_VERSION__/architecture.md):
+- [Architecture](https://github.com/wanjala-dev/agentic-project-standard/blob/v__STANDARD_VERSION__/skills/agentic-project-standard/architecture.md):
   module rules, choosing a module's style, DDD (aggregates, domain events, outbox), testing shape.
-- [Operations](https://github.com/wanjala-dev/agentic-project-standard/blob/v__STANDARD_VERSION__/operations.md):
+- [Operations](https://github.com/wanjala-dev/agentic-project-standard/blob/v__STANDARD_VERSION__/skills/agentic-project-standard/operations.md):
   invariants, hard-to-undo changes, telemetry, resilience, rollout.
-- [Architecture tests](https://github.com/wanjala-dev/agentic-project-standard/blob/v__STANDARD_VERSION__/architecture-tests.md):
+- [Architecture tests](https://github.com/wanjala-dev/agentic-project-standard/blob/v__STANDARD_VERSION__/skills/agentic-project-standard/architecture-tests.md):
   how they work and how to add one.

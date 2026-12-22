@@ -59,11 +59,11 @@ jobs:
         run: |
           uv run --no-project --python 3.14 --with pyyaml==6.0.3 python -c "
           import glob, yaml
-          files = [f for f in glob.glob('ci/**', recursive=True, include_hidden=True) if f.endswith('.yml')]
+          files = [f for f in glob.glob('skills/agentic-project-standard/ci/**', recursive=True, include_hidden=True) if f.endswith('.yml')]
           assert len(files) >= 15, files
           for f in files:
               yaml.safe_load(open(f))
           print(len(files), 'pipeline files parse')
           "
       - name: zizmor (this repo + every starter workflow)
-        run: uvx zizmor==1.33.1 --format=github .github/workflows ci/github/*/.github/workflows
+        run: uvx zizmor==1.33.1 --format=github .github/workflows skills/agentic-project-standard/ci/github/*/.github/workflows

@@ -71,7 +71,7 @@ scaffold.sh --lang rust --profile product ./engine
 scaffold.sh --lang none ./anything            # common kit only
 scaffold.sh --lang go --json --dry-run ./svc  # machine-readable plan, nothing written
 ```
-(`scaffold.sh` is in this skill's directory.) An agent asks the owner for language, add-ons, profile
+(`scaffold.sh` and `doctor.sh` are in this skill's directory: `${CLAUDE_SKILL_DIR}/scaffold.sh`.) An agent asks the owner for language, add-ons, profile
 and CI system (or uses what they already said), then runs the flag form; `--json` gives it the list of
 copied and skipped files and the next steps. The scaffold **never overwrites existing files** (they
 are listed as skipped, to merge by hand), records the choices in `AGENTS.md` and
@@ -284,21 +284,24 @@ Do all of this before the first feature. Each item is small; skipping it is what
       session or person) before merge. Hard-to-undo changes were approved by a human first.
 - [ ] The report to the user states what was verified and what wasn't.
 
-## Part 5: Agent tooling for the repo (Claude Code)
+## Part 5: Agent tooling in every scaffolded repo
 
-Set these up in `<repo>/.claude/` (committed); personal preferences go in the gitignored `.claude/settings.local.json`:
-- **Rules** (`.claude/rules/*.md`): the Part 1 rules plus stack conventions. Seed from
-  `templates/rules/`.
-- **Hooks** (`settings.json`): copied by `scaffold.sh` from `starter/common/.claude/`. Verify each
-  by piping it a real payload, not by reading its name:
-  - PreToolUse(Bash): block `git push` to `main`/`master` (explicit refspec, force push, or a
-    bare push from a checkout on main).
-  - PreToolUse(Write|Edit): block writes to `.env*` (except `.env.example`), keys and `.git/`.
-  - PostToolUse(Write|Edit): lint-fix + format the edited file; feed unfixable issues back.
-  - Stop: run the architecture tests when source files changed and feed failures back.
-    Custom command: `.claude/arch-tests.cmd`. Kill-switch: `.claude/.stop-tests-disabled`.
-- **Keep the standard alive:** when a project teaches a lesson (a new trap, a better hook, a
-  missing check), fix it **in this skill's repo** and commit, rather than only in the project.
-  Starter files get changed here, then re-copied, never edited per project and forgotten.
-- **Skills** for repo-specific knowledge (architecture, deploy, local cluster), written as the
-  repo grows. Generic skills belong in your user-level skills or a plugin; never copy one into a repo.
+Everything below is written by the scaffold and works without this plugin installed.
+
+| What | Where | Notes |
+|---|---|---|
+| Instructions | `AGENTS.md` (+ `CLAUDE.md` importing it; Gemini reads it via `.gemini/settings.json`) | Short, repo-specific facts. Stack rules in `.claude/rules/` load only for matching files |
+| Guard hooks | `.claude/hooks/` | Block pushes to `main` and writes to secrets; fail closed. One set of scripts, wired for **Claude Code** (`.claude/settings.json`), **Codex** (`.codex/hooks.json`), **Cursor** (`.cursor/hooks.json`), **Copilot** (`.github/hooks/`) and **Gemini** (`.gemini/settings.json`). `--agents` picks which |
+| Permission rules | `.claude/settings.json` | Deny reading `.env` files and force pushes; ask before destructive git commands |
+| The gate | `scripts/check.sh` | What "done" means, for any agent |
+| New module | `scripts/new-module.sh <name>` (Claude Code: `/new-module`) | A module that already passes the architecture tests |
+| Parallel work | `scripts/wt.sh new <name> --paths "…"` | A worktree on `feat/<name>` plus a claim on the paths you'll touch; overlapping claims are refused. Same machine only |
+| Independent review | `.claude/agents/reviewer.md` (Claude Code: `/review`) | A fresh-context reviewer that runs the gate and checks the diff against `AGENTS.md` |
+| Conformance | `doctor.sh [--json] [dir]` (plugin: `/agentic-project-standard:doctor`) | Pass/fail/warn per rule with a fix for each; also audits repos that were never scaffolded, and warns when a project is behind the standard's version (`.agentic-standard.json`) |
+
+Verify a hook by piping it a payload (examples in each script's header), never by its name. The
+other agents' configs wrap the same scripts; their payload shapes are covered by the self-test, but
+have not been exercised inside every one of those tools.
+
+**Keep the standard alive:** when a project teaches a lesson (a new trap, a better hook, a missing
+check), fix it in the standard's repo, with a self-test, rather than only in the project.
