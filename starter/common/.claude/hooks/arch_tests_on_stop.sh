@@ -4,9 +4,10 @@
 # Command: first line of .claude/arch-tests.cmd if present, else pytest on tests/architecture/.
 # Kill-switch for messy WIP: touch .claude/.stop-tests-disabled (rm to re-enable).
 set -uo pipefail
-input=$(cat)
+HOOK_FAIL_OPEN=1
+. "$(dirname "$0")/_lib.sh"
 # Don't loop: if we already blocked once this stop, let it through.
-[ "$(printf '%s' "$input" | jq -r '.stop_hook_active // false')" = "true" ] && exit 0
+[ "$(json_field .stop_hook_active)" = "true" ] && exit 0
 
 root="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)}"
 [ -n "$root" ] && cd "$root" || exit 0

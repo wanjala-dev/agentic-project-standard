@@ -260,7 +260,7 @@ Do all of this before the first feature. Each item is small; skipping it is what
 
 ## Part 5: Agent tooling for the repo (Claude Code)
 
-Set these up in `<repo>/.claude/` (committed), per the `where` skill's tiers:
+Set these up in `<repo>/.claude/` (committed); personal preferences go in the gitignored `.claude/settings.local.json`:
 - **Rules** (`.claude/rules/*.md`): the Part 1 rules plus stack conventions. Seed from
   `templates/rules/`.
 - **Hooks** (`settings.json`): copied by `scaffold.sh` from `starter/common/.claude/`. Verify each
@@ -275,4 +275,4 @@ Set these up in `<repo>/.claude/` (committed), per the `where` skill's tiers:
   missing check), fix it **in this skill's repo** and commit, rather than only in the project.
   Starter files get changed here, then re-copied, never edited per project and forgotten.
 - **Skills** for repo-specific knowledge (architecture, deploy, local cluster), written as the
-  repo grows. Generic skills stay global; never copy a skill into a repo.
+  repo grows. Generic skills belong in your user-level skills or a plugin; never copy one into a repo.
