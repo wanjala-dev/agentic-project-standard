@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      { "command": ".claude/hooks/block_push_to_main.sh", "matcher": "Shell", "failClosed": true },
+      { "command": ".claude/hooks/block_sensitive_writes.sh", "matcher": "Shell|Write", "failClosed": true }
+    ]
+  }
+}

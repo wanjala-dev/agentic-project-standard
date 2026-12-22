@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      { "type": "command", "bash": "./.claude/hooks/block_push_to_main.sh", "timeoutSec": 30 },
+      { "type": "command", "bash": "./.claude/hooks/block_sensitive_writes.sh", "timeoutSec": 30 }
+    ]
+  }
+}

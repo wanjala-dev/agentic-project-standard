@@ -1,0 +1,16 @@
+node_modules
+dist
+coverage
+package-lock.json
+# Prose and agent config are not formatted by Prettier (tables and placeholders stay as written).
+*.md
+.claude
+# CI pipeline files and the scaffold stamp keep the format they ship with.
+.github
+.buildkite
+.gitlab-ci.yml
+.agentic-standard.json
+# Agent hook configs keep the format they ship with.
+.codex
+.cursor
+.gemini

@@ -1,0 +1,12 @@
+{
+  "name": "agentic-project-standard",
+  "owner": { "name": "wanjala-dev", "url": "https://github.com/wanjala-dev" },
+  "description": "The agentic-project-standard plugin.",
+  "plugins": [
+    {
+      "name": "agentic-project-standard",
+      "source": "./",
+      "description": "Scaffold and check projects against an enforced engineering standard for AI coding agents."
+    }
+  ]
+}

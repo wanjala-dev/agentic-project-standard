@@ -1,0 +1,14 @@
+{
+  "context": { "fileName": ["AGENTS.md"] },
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "run_shell_command|write_file|replace",
+        "hooks": [
+          { "name": "block-push-to-main", "type": "command", "command": "$GEMINI_PROJECT_DIR/.claude/hooks/block_push_to_main.sh", "timeout": 30000 },
+          { "name": "block-sensitive-writes", "type": "command", "command": "$GEMINI_PROJECT_DIR/.claude/hooks/block_sensitive_writes.sh", "timeout": 30000 }
+        ]
+      }
+    ]
+  }
+}
