@@ -35,6 +35,19 @@ depth each module needs.
 ```
 The suite cannot reach live paid services (fake creds + refusing clients).
 
+## Invariants
+What must stay true no matter what changes. Each one names the test, load scenario or monitor that
+would catch a violation (`docs/architecture/operations.md` §1).
+- <e.g. Once a write is acknowledged it is never lost — tests/integration/test_durability.py>
+
+## Hard-to-undo changes: stop and ask first
+Before any of these, present 2–3 options with a recommendation and wait for approval:
+- Database schema, key layout, or how data is stored
+- Public API or event contracts other systems depend on
+- Deleting data, rewriting history, anything without a rollback
+- Auth, permissions, secrets, billing
+- Infrastructure that costs money or is shared
+
 ## Hard rules
 Read `.claude/rules/` (short, always-on rules) and `docs/architecture/architecture.md` before structural changes. In short:
 - No shortcuts: the robust fix, solved once.

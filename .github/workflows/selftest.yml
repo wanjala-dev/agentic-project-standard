@@ -7,9 +7,47 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   selftest:
-    name: Scaffold + architecture tests + hooks
+    name: Self-test (${{ matrix.section }})
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        section: [core, python, typescript, go, rust]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: matrix.section == 'core' || matrix.section == 'python'
+        with:
+          version: "0.14.0"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.section == 'typescript'
+        with:
+          node-version: "26.15.1"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.section == 'go'
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: Install golangci-lint (pinned)
+        if: matrix.section == 'go'
+        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+      - name: Self-test
+        env:
+          SECTION: ${{ matrix.section }}
+        run: selftest/run.sh "$SECTION"
+
+  workflow-security:
+    name: Audit all workflows (zizmor)
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -20,7 +58,5 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
-      - name: Self-test
-        run: selftest/run.sh
-      - name: Audit workflows (zizmor)
-        run: uvx zizmor==1.33.1 --format=github .github/workflows starter/python/.github/workflows
+      - name: zizmor (this repo + every starter workflow)
+        run: uvx zizmor==1.33.1 --format=github .github/workflows stacks/*/files/.github/workflows

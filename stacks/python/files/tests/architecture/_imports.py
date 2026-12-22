@@ -45,8 +45,13 @@ def imports_in(path: Path) -> list[Import]:
     Relative imports are resolved against the file's package so `from ..infrastructure import x`
     can't slip past a boundary test.
     """
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     package = list(path.relative_to(ROOT).with_suffix("").parts[:-1])
+    return imports_in_source(path.read_text(encoding="utf-8"), package, path)
+
+
+def imports_in_source(source: str, package: list[str], path: Path = ROOT) -> list[Import]:
+    """Scan source text as if it lived in `package` (a list like ["components", "billing", "domain"])."""
+    tree = ast.parse(source, filename=str(path))
     found: list[Import] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):

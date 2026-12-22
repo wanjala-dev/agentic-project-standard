@@ -1,0 +1,13 @@
+[package]
+name = "app"
+description = "Composition root: wires adapters to ports and starts the process."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+shared_kernel = { path = "../shared_kernel" }
+
+[lints]
+workspace = true

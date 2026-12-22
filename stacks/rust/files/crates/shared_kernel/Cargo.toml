@@ -1,0 +1,10 @@
+[package]
+name = "shared_kernel"
+description = "Value types and event contracts shared by modules. Depends on no module crate."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

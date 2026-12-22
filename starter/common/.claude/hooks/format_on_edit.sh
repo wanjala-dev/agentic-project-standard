@@ -22,6 +22,12 @@ case "$f" in
       exit 2
     fi
     ;;
+  *.go)
+    command -v gofmt >/dev/null 2>&1 && gofmt -w "$f" 2>/dev/null
+    ;;
+  *.rs)
+    command -v rustfmt >/dev/null 2>&1 && rustfmt --edition 2024 "$f" 2>/dev/null
+    ;;
   *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.json|*.css|*.scss|*.md|*.yml|*.yaml)
     if [ -x "$root/node_modules/.bin/prettier" ]; then
       "$root/node_modules/.bin/prettier" --write --log-level warn "$f" >/dev/null 2>&1 || true
