@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
 # Multi-stage build: compile in the Rust image, run on distroless (glibc, no shell, no package
-# manager) as non-root. Base images are pinned by tag AND digest; the update bot bumps both.
+# manager) as non-root. Build and runtime share a Debian release (13), so glibc matches. Base images are pinned by tag AND digest; the update bot bumps both.
 # Build: scripts/container.sh build
-FROM rust:1.100.1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d AS build
+FROM rust:1.100.1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS build
 WORKDIR /src
 COPY . .
 RUN cargo build --release --locked -p app && cp target/release/app /out-app
 
-FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 COPY --from=build /out-app /app
 ENV HOST=0.0.0.0 PORT=8080
 EXPOSE 8080

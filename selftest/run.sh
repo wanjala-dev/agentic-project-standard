@@ -459,6 +459,9 @@ section_deploy() {
   gitinit; commit_all
   quiet scripts/install-tools.sh kubectl k3d && ok "install-tools (trivy, kubectl, k3d)" || { bad "install-tools"; show_log; cd "$here"; return; }
   export PATH="$p/.tools/bin:$PATH" KUBECONFIG="$tmp/kubeconfig" K3D_CLUSTER="$cluster"; : > "$KUBECONFIG"
+  # Stand-in for a laptop whose current context points at a real (say, production) cluster.
+  kubectl config set-cluster prod-elsewhere --server=https://prod.invalid:6443 >/dev/null
+  kubectl config set-context prod-elsewhere --cluster=prod-elsewhere >/dev/null && kubectl config use-context prod-elsewhere >/dev/null
   quiet scripts/check.sh iac && ok "rendered overlays and Dockerfile pass the trivy config scan" || { bad "iac on a clean scaffold"; show_log; }
   cp deploy/k8s/base/deployment.yaml "$tmp/dep.bak"
   perl -pe 's/allowPrivilegeEscalation: false/allowPrivilegeEscalation: true\n            privileged: true/' "$tmp/dep.bak" > deploy/k8s/base/deployment.yaml
@@ -471,7 +474,7 @@ section_deploy() {
   # Cleanup is scoped to the cluster this test created, by name, whatever happens below.
   trap 'k3d cluster delete "'"$cluster"'" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
   quiet scripts/k8s.sh up && ok "scripts/k8s.sh up creates the cluster" || { bad "k8s.sh up"; show_log; cd "$here"; return; }
-  [ "$(kubectl config current-context 2>/dev/null)" != "k3d-$cluster" ] && ok "creating the cluster leaves the current kubectl context alone" || bad "k8s.sh up switched the current context"
+  [ "$(kubectl config current-context 2>/dev/null)" = prod-elsewhere ] && ok "creating the cluster leaves the current kubectl context alone" || bad "k8s.sh up switched the current context"
   if quiet scripts/k8s.sh deploy; then ok "scripts/k8s.sh deploy: database -> migrate Job -> web rollout"; else bad "k8s.sh deploy"; show_log; cd "$here"; return; fi
   local K="kubectl --context k3d-$cluster -n $ns"
   $K logs job/demo-migrate 2>/dev/null | grep -q 'no migrations yet' && ok "the migrate Job ran the image's migrate command" || bad "migrate job logs"
