@@ -1,7 +1,10 @@
-# One step: the same gate that git hooks and agents run (scripts/check.sh), in a pinned container.
+# Two steps: the gate that git hooks and agents run (scripts/check.sh) in a pinned container, and the
+# image build + scan on the agent host, which has the Docker daemon.
 # Images are pinned by exact tag; Renovate (renovate.json) pins them by digest and proposes updates.
 steps:
   - label: ":white_check_mark: check"
+    env:
+      CHECK_SKIP: image # runs in the image step below
     command:
       - scripts/install-tools.sh golangci-lint govulncheck
       - scripts/check.sh
@@ -10,3 +13,7 @@ steps:
           image: "golang:1.27.5-bookworm"
           mount-checkout: true
           propagate-environment: true
+  - label: ":docker: image"
+    command:
+      - scripts/install-tools.sh
+      - scripts/check.sh image

@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Local Kubernetes on k3d (k3s in Docker). Tools: docker, plus k3d and kubectl from
+# scripts/install-tools.sh k3d kubectl. Runbook: docs/runbooks/kubernetes.md
+#
+#   scripts/k8s.sh up              create the cluster from deploy/k3d/cluster.yaml (no-op if it exists)
+#   scripts/k8s.sh deploy          build the image, import it into the cluster, apply the local overlay in
+#                                  phases (database and policies -> migrate Job -> web), wait for each
+#   scripts/k8s.sh forward [port]  port-forward the web Service to localhost (default 8080)
+#   scripts/k8s.sh status          pods, jobs and recent events in the app's namespace
+#   scripts/k8s.sh render [env]    print the rendered overlay (default local)
+#   scripts/k8s.sh down            delete the cluster and its data
+#
+# Safety: every kubectl call names the cluster's own context (k3d-<cluster>). Nothing here reads or
+# changes your current kubectl context, so it can't touch another cluster by accident.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$PWD/.tools/bin:$PATH"
+CLUSTER="${K3D_CLUSTER:-__K8S_NAME__}"
+NAMESPACE="${K8S_NAMESPACE:-__K8S_NAME__}"
+APP="__K8S_NAME__"
+CTX="k3d-$CLUSTER"
+OVERLAY=deploy/k8s/overlays/local
+need() { command -v "$1" >/dev/null 2>&1 || { echo "k8s: '$1' not found. Run scripts/install-tools.sh k3d kubectl" >&2; exit 2; }; }
+kc() { kubectl --context "$CTX" -n "$NAMESPACE" "$@"; }
+exists() { k3d cluster list -o json | grep -q "\"name\": *\"$CLUSTER\""; }
+
+up() {
+  need k3d; need docker
+  if exists; then echo "cluster $CLUSTER already exists"; else k3d cluster create "$CLUSTER" --config deploy/k3d/cluster.yaml; fi
+  kubectl --context "$CTX" wait --for=condition=Ready node --all --timeout=120s >/dev/null
+  echo "cluster $CLUSTER ready (context $CTX; your current context is unchanged)"
+}
+
+wait_job() { # wait_job <name> <timeout seconds>: succeed on Complete, fail fast on Failed
+  local i state
+  for ((i = 0; i < $2; i += 2)); do
+    state=$(kc get job "$1" -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.type}{" "}{end}' 2>/dev/null || true)
+    case "$state" in *Complete*) return 0 ;; *Failed*) break ;; esac
+    sleep 2
+  done
+  echo "k8s: job $1 did not complete; its logs:" >&2
+  kc logs "job/$1" --tail=50 >&2 || true
+  return 1
+}
+
+deploy() {
+  need k3d; need kubectl; need docker
+  exists || { echo "k8s: cluster $CLUSTER not found; run scripts/k8s.sh up" >&2; exit 1; }
+  local tag rendered
+  tag="local-$(git rev-parse --short HEAD 2>/dev/null || echo nogit)-$(date +%s)"
+  IMAGE="$APP:$tag" scripts/container.sh build
+  k3d image import "$APP:$tag" -c "$CLUSTER"
+  rendered=$(kubectl kustomize "$OVERLAY" | sed "s#image: $APP:dev\$#image: $APP:$tag#")
+  grep -q "image: $APP:$tag" <<<"$rendered" || { echo "k8s: image tag substitution failed" >&2; exit 1; }
+  apply() { printf '%s\n' "$rendered" | kubectl --context "$CTX" apply -f - "$@"; }
+
+  echo "==> 1/3 namespace, config, policies, dependencies"
+  apply -l 'app.kubernetes.io/component notin (web,migrate)'
+  if kc get statefulset postgres >/dev/null 2>&1; then kc rollout status statefulset/postgres --timeout=180s; fi
+
+  echo "==> 2/3 migrate"
+  kc delete job "$APP-migrate" --ignore-not-found --wait=true >/dev/null
+  apply -l 'app.kubernetes.io/component=migrate'
+  wait_job "$APP-migrate" 300
+
+  echo "==> 3/3 web"
+  apply -l 'app.kubernetes.io/component=web'
+  kc rollout status "deployment/$APP" --timeout=180s
+  echo "deployed $APP:$tag to $CTX (namespace $NAMESPACE). Reach it: scripts/k8s.sh forward"
+}
+
+case "${1:-}" in
+  up) up ;;
+  deploy) deploy ;;
+  forward) need kubectl; echo "http://localhost:${2:-8080}/healthz"; kc port-forward "svc/$APP" "${2:-8080}:80" ;;
+  status) need kubectl; kc get pods,jobs,svc -o wide; kc get events --sort-by=.lastTimestamp | tail -15 ;;
+  render) need kubectl; kubectl kustomize "deploy/k8s/overlays/${2:-local}" ;;
+  down) need k3d; k3d cluster delete "$CLUSTER" ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
+esac

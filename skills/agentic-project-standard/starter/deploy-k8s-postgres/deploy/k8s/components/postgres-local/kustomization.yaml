@@ -1,0 +1,15 @@
+# Local Postgres for the k3d cluster (prod uses a managed database outside the cluster).
+# Credentials here are for a throwaway local cluster only and are not secrets.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - postgres.yaml
+secretGenerator:
+  - name: __K8S_NAME__-secrets
+    literals:
+      - DATABASE_URL=postgresql://app:local-only@postgres:5432/app
+  - name: postgres-local
+    literals:
+      - POSTGRES_USER=app
+      - POSTGRES_PASSWORD=local-only
+      - POSTGRES_DB=app

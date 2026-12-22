@@ -2,10 +2,12 @@
 # Self-test for the standard. Scaffolds throwaway projects and proves that each claim holds:
 # the gate passes on a clean scaffold, planted problems are caught, and the hooks block what they say.
 #
-#   selftest/run.sh [all|core|security|python|typescript|go|rust]    (default: all)
+#   selftest/run.sh [all|core|security|python|typescript|go|rust|deploy]    (default: all)
 #
 # core     = scaffold options + agent hooks (needs git, jq)
 # security = pinned installer, secret scan, vulnerable-dependency scan, git commit hook (needs network)
+# deploy   = --deploy k8s on a throwaway k3d cluster: phased deploy, NetworkPolicy and Pod Security
+#            enforcement, a failing migration (needs docker and network; never touches other clusters)
 # Each language section needs its toolchain (uv / node+npm / go >= 1.21 / cargo) and network.
 # Missing toolchains are reported as SKIPPED, never as passed; CI runs every section.
 set -uo pipefail
@@ -31,6 +33,25 @@ plant() {
   mkdir -p "$(dirname "$file")"; printf '%s\n' "$content" > "$file"
   if quiet "$@"; then bad "$desc (not caught)"; else ok "$desc"; fi
   rm -f "$file"
+}
+# image_contract <image>: the runtime contract (docs/runbooks/runtime.md), checked against a built image
+# under the same restrictions the Kubernetes manifests apply (read-only root, no capabilities).
+image_contract() {
+  local img="$1" name="selftest-contract-$$" port code took h r n
+  if ! command -v docker >/dev/null 2>&1 || ! docker image inspect "$img" >/dev/null 2>&1; then skip "runtime contract (no docker, or the gate didn't build $img)"; return; fi
+  port=$((20000 + RANDOM % 20000))
+  docker run -d --name "$name" --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges     -p "127.0.0.1:$port:8080" "$img" >/dev/null || { bad "container starts"; return; }
+  for _ in $(seq 1 50); do curl -fsS "localhost:$port/healthz" >/dev/null 2>&1 && break; sleep 0.2; done
+  h=$(curl -s -o /dev/null -w '%{http_code}' "localhost:$port/healthz"); r=$(curl -s -o /dev/null -w '%{http_code}' "localhost:$port/readyz")
+  n=$(curl -s -o /dev/null -w '%{http_code}' "localhost:$port/nope")
+  took=$(date +%s); docker stop -t 15 "$name" >/dev/null; took=$(($(date +%s) - took)); code=$(docker inspect -f '{{.State.ExitCode}}' "$name")
+  docker logs "$name" 2>/dev/null | head -1 | jq -e . >/dev/null 2>&1 && local json=true || local json=false
+  docker rm "$name" >/dev/null
+  [ "$h $r $n" = "200 200 404" ] && ok "image serves /healthz and /readyz (read-only root, no capabilities)" || bad "health endpoints: healthz=$h readyz=$r unknown=$n"
+  [ "$code" = 0 ] && [ "$took" -lt 10 ] && ok "SIGTERM drains and exits 0 (${took}s)" || bad "SIGTERM: exit $code after ${took}s"
+  $json && ok "logs are JSON lines on stdout" || bad "first log line is not JSON"
+  docker run --rm --read-only --tmpfs /tmp --cap-drop ALL "$img" migrate >/dev/null 2>&1 && ok "'migrate' runs and exits 0" || bad "migrate command"
+  case "$(docker image inspect -f '{{.Config.User}}' "$img")" in ''|0|0:*|root|root:*) bad "image runs as root" ;; [0-9]*) ok "image runs as a numeric non-root user" ;; *) bad "image user is not numeric" ;; esac
 }
 gate_clean() { # run the full gate on a clean scaffold
   if CHECK_KEEP_GOING=1 quiet scripts/check.sh; then ok "scripts/check.sh passes on a clean scaffold ($(grep -o 'CHECK PASSED.*' "$tmp/last.log"))"
@@ -73,9 +94,32 @@ section_core() {
   [ "$(jq -r '.dry_run and (.copied | length > 10) and .lang == "rust"' "$tmp/dry.json")" = true ] && [ ! -e "$p/dry" ] && ok "--json --dry-run reports the plan and writes nothing" || bad "--json --dry-run"
   if "$here/scaffold.sh" --lang go --addons django "$p/bad" >/dev/null 2>&1; then bad "django with go accepted"; else ok "rejects django add-on for non-python"; fi
   if "$here/scaffold.sh" --lang cobol "$p/bad2" >/dev/null 2>&1; then bad "unknown lang accepted"; else ok "rejects unknown language"; fi
-  printf '%s\n' "$p/ia" go "postgres" product gitlab ia-svc example.com/acme/ia | "$here/scaffold.sh" --interactive >/dev/null 2>&1
+  printf '%s\n' "$p/ia" go "postgres" product gitlab k8s ia-svc example.com/acme/ia | "$here/scaffold.sh" --interactive >/dev/null 2>&1
   grep -q "module example.com/acme/ia" "$p/ia/go.mod" 2>/dev/null && grep -q "Profile: product" "$p/ia/AGENTS.md" \
-    && [ -f "$p/ia/.claude/rules/postgres.md" ] && [ -f "$p/ia/.gitlab-ci.yml" ] && ok "interactive answers drive the scaffold" || bad "interactive scaffold"
+    && [ -f "$p/ia/.claude/rules/postgres.md" ] && [ -f "$p/ia/.gitlab-ci.yml" ] && [ -f "$p/ia/deploy/k3d/cluster.yaml" ] && ok "interactive answers drive the scaffold" || bad "interactive scaffold"
+  echo "== core: containers and --deploy"
+  local d df okd=true
+  for df in "$here"/skills/agentic-project-standard/stacks/*/files/Dockerfile; do
+    grep -E '^FROM ' "$df" | grep -vq '@sha256:[0-9a-f]\{64\}' && { okd=false; bad "unpinned FROM in ${df#$here/}"; }
+    tail -3 "$df" | grep -qE '^USER [1-9][0-9]*:[0-9]+' || { okd=false; bad "no numeric non-root USER near the end of ${df#$here/}"; }
+  done; $okd && ok "every stack Dockerfile pins its base images by digest and runs as a numeric non-root user"
+  [ -f "$p/addons/Dockerfile" ] && [ -f "$p/addons/docs/runbooks/runtime.md" ] && [ -f "$p/addons/compose.yml" ] && [ ! -e "$p/addons/deploy" ]     && ok "a stack gets a Dockerfile and the runtime contract; postgres adds compose.yml; no deploy/ without --deploy" || bad "container files"
+  [ ! -e "$p/plain/Dockerfile" ] && ok "--lang none has no Dockerfile" || bad "--lang none got a Dockerfile"
+  scaffold --lang go --addons postgres --deploy k8s --name my_svc.v2 "$p/k8s"
+  d="$p/k8s"
+  for f in deploy/k8s/base/deployment.yaml deploy/k8s/base/networkpolicy.yaml deploy/k8s/base/migrate-job.yaml deploy/k8s/overlays/local/kustomization.yaml            deploy/k8s/overlays/prod/kustomization.yaml deploy/k8s/components/postgres-local/postgres.yaml deploy/k3d/cluster.yaml scripts/k8s.sh docs/runbooks/kubernetes.md; do
+    [ -f "$d/$f" ] || bad "--deploy k8s file missing: $f"
+  done
+  ! grep -rq '__K8S_NAME__' "$d/deploy" "$d/scripts" "$d/docs" "$d/compose.yml" && grep -q 'name: my-svc-v2' "$d/deploy/k3d/cluster.yaml"     && ok "--deploy k8s writes base, overlays, k3d config and runbook, named DNS-safe (my_svc.v2 -> my-svc-v2)" || bad "k8s name substitution"
+  grep -q 'components/postgres-local' "$d/deploy/k8s/overlays/local/kustomization.yaml" && ok "with postgres, the local overlay includes the in-cluster database" || bad "postgres component not wired"
+  scaffold --lang typescript --deploy k8s "$p/k8s-nopg"
+  ! grep -q 'components' "$p/k8s-nopg/deploy/k8s/overlays/local/kustomization.yaml" && [ ! -e "$p/k8s-nopg/deploy/k8s/components" ]     && ok "without postgres, no database component" || bad "database component without the add-on"
+  [ "$(jq -r .deploy "$d/.agentic-standard.json")" = k8s ] && grep -q 'deploy: k8s' "$d/AGENTS.md" && ok "deploy target recorded in the stamp and AGENTS.md" || bad "deploy not recorded"
+  if "$here/scaffold.sh" --lang none --deploy k8s "$p/bad3" >/dev/null 2>&1; then bad "--deploy k8s without a language accepted"; else ok "rejects --deploy k8s without a language stack"; fi
+  if "$here/scaffold.sh" --lang go --deploy nomad "$p/bad4" >/dev/null 2>&1; then bad "unknown deploy target accepted"; else ok "rejects an unknown deploy target"; fi
+  scaffold --lang python --python 3.13 "$p/py313"
+  grep -q '^FROM python:3.13-slim-bookworm$' "$p/py313/Dockerfile" && [ "$("$here/doctor.sh" --json "$p/py313" | jq -r '.checks[] | select(.id == "images-pinned") | .status')" = warn ]     && ok "--python 3.13 drops the 3.14 digest and doctor flags the unpinned base until it's re-pinned" || bad "--python base image handling"
+
   local before; before=$(find "$p/addons" -type f | wc -l)
   scaffold --lang python --addons django,celery,postgres "$p/addons"
   [ "$(find "$p/addons" -type f | wc -l)" = "$before" ] && grep -q "copied:  0 files" "$tmp/scaffold.log" && ok "re-scaffold is non-destructive" || bad "re-scaffold changed files"
@@ -224,7 +268,7 @@ section_security() {
   local p="$tmp/sec"; scaffold --lang none --ci none --name sec "$p"; cd "$p" || return
   gitinit
   # CI is unset for the installer here: in CI it deliberately skips enabling git hooks, and this section tests them.
-  if quiet env -u CI scripts/install-tools.sh; then ok "installer fetches gitleaks, osv-scanner, lefthook"; else bad "installer"; show_log; cd "$here"; return; fi
+  if quiet env -u CI scripts/install-tools.sh; then ok "installer fetches gitleaks, osv-scanner, trivy, lefthook"; else bad "installer"; show_log; cd "$here"; return; fi
   [ -f .git/hooks/pre-commit ] && ok "installer enables the git hooks (outside CI)" || bad "git hooks not enabled"
   info "$(.tools/bin/gitleaks version 2>/dev/null) / $(.tools/bin/osv-scanner --version 2>/dev/null | head -1) / lefthook $(.tools/bin/lefthook version 2>/dev/null)"
   quiet scripts/install-tools.sh && ! grep -q 'installed' "$tmp/last.log" && ok "installer is idempotent (nothing re-downloaded)" || bad "installer re-downloaded"
@@ -264,6 +308,7 @@ section_python() {
   quiet scripts/install-tools.sh || { bad "install-tools"; show_log; }
   commit_all
   gate_clean
+  image_contract demo:dev
   quiet scripts/new-module.sh orders --domain && quiet scripts/check.sh && ok "new-module creates a module that passes the whole gate" || { bad "new-module + gate"; show_log; }
   quiet uv run pytest components/orders -q -p no:cacheprovider && ok "one module's tests run on their own" || { bad "running one module's tests alone"; show_log; }
   local C=components A="uv run pytest tests/architecture -q -p no:cacheprovider"
@@ -307,6 +352,7 @@ section_typescript() {
   commit_all
   gate_clean
   quiet scripts/new-module.sh orders --domain && quiet scripts/check.sh && ok "new-module creates a module that passes the whole gate" || { bad "new-module + gate"; show_log; }
+  image_contract demo:dev
   local M=src/modules A="npm run -s test:arch"
   mkdir -p $M/billing/{domain,application/providers,infrastructure} $M/identity/{application,domain}
   printf 'export {};\n' > $M/billing/index.ts; printf 'export {};\n' > $M/identity/index.ts
@@ -343,6 +389,7 @@ section_go() {
   commit_all
   gate_clean
   quiet scripts/new-module.sh orders --domain && quiet scripts/check.sh && ok "new-module creates a module that passes the whole gate" || { bad "new-module + gate"; show_log; }
+  image_contract demo:dev
   local M=internal/modules A="go test ./internal/architecture/..." P="example.com/demo/internal"
   mkdir -p $M/billing/{domain,application/providers,infrastructure} $M/identity/{application,domain}
   printf 'package billing\n' > $M/billing/billing.go; printf 'package identity\n' > $M/identity/identity.go
@@ -376,6 +423,7 @@ section_rust() {
   commit_all
   gate_clean
   quiet scripts/new-module.sh orders --domain && quiet scripts/check.sh && ok "new-module creates a module that passes the whole gate" || { bad "new-module + gate"; show_log; }
+  image_contract demo:dev
   local A="cargo test -q -p architecture"
   mkdir -p crates/billing/src/{domain,application/providers,infrastructure}
   printf '[package]\nname = "billing"\nversion.workspace = true\nedition.workspace = true\nrust-version.workspace = true\npublish.workspace = true\n\n[lints]\nworkspace = true\n' > crates/billing/Cargo.toml
@@ -400,11 +448,88 @@ section_rust() {
   cd "$here" || return
 }
 
+# ------------------------------------------------------------------------------------------
+# --deploy k8s, end to end on a throwaway k3d cluster. Isolation: a uniquely named cluster and a private
+# KUBECONFIG, so neither your other clusters nor your current kubectl context are visible to this test.
+section_deploy() {
+  echo "== deploy (--deploy k8s on a throwaway k3d cluster)"
+  command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 || { skip "deploy (docker not running)"; return; }
+  local p="$tmp/k8s" cluster="aps-selftest-$$" ns=demo
+  scaffold --lang go --addons postgres --deploy k8s --ci none --name demo --module example.com/demo "$p"; cd "$p" || return
+  gitinit; commit_all
+  quiet scripts/install-tools.sh kubectl k3d && ok "install-tools (trivy, kubectl, k3d)" || { bad "install-tools"; show_log; cd "$here"; return; }
+  export PATH="$p/.tools/bin:$PATH" KUBECONFIG="$tmp/kubeconfig" K3D_CLUSTER="$cluster"; : > "$KUBECONFIG"
+  quiet scripts/check.sh iac && ok "rendered overlays and Dockerfile pass the trivy config scan" || { bad "iac on a clean scaffold"; show_log; }
+  cp deploy/k8s/base/deployment.yaml "$tmp/dep.bak"
+  perl -pe 's/allowPrivilegeEscalation: false/allowPrivilegeEscalation: true\n            privileged: true/' "$tmp/dep.bak" > deploy/k8s/base/deployment.yaml
+  if quiet scripts/check.sh iac; then bad "privileged container (not caught)"; else ok "privileged container is caught by the iac step"; fi
+  cp "$tmp/dep.bak" deploy/k8s/base/deployment.yaml
+  cp Dockerfile "$tmp/df.bak"; sed 's/^USER .*/USER root/' "$tmp/df.bak" > Dockerfile
+  if quiet scripts/check.sh iac; then bad "image running as root (not caught)"; else ok "Dockerfile running as root is caught by the iac step"; fi
+  cp "$tmp/df.bak" Dockerfile
+
+  # Cleanup is scoped to the cluster this test created, by name, whatever happens below.
+  trap 'k3d cluster delete "'"$cluster"'" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
+  quiet scripts/k8s.sh up && ok "scripts/k8s.sh up creates the cluster" || { bad "k8s.sh up"; show_log; cd "$here"; return; }
+  [ "$(kubectl config current-context 2>/dev/null)" != "k3d-$cluster" ] && ok "creating the cluster leaves the current kubectl context alone" || bad "k8s.sh up switched the current context"
+  if quiet scripts/k8s.sh deploy; then ok "scripts/k8s.sh deploy: database -> migrate Job -> web rollout"; else bad "k8s.sh deploy"; show_log; cd "$here"; return; fi
+  local K="kubectl --context k3d-$cluster -n $ns"
+  $K logs job/demo-migrate 2>/dev/null | grep -q 'no migrations yet' && ok "the migrate Job ran the image's migrate command" || bad "migrate job logs"
+  $K port-forward svc/demo 18089:80 >/dev/null 2>&1 & local pf=$!
+  local hz=""; for _ in $(seq 1 30); do hz=$(curl -fsS localhost:18089/healthz 2>/dev/null) && break; sleep 0.5; done; kill "$pf" 2>/dev/null
+  [ "$hz" = ok ] && ok "the Service answers /healthz through a port-forward" || bad "port-forward /healthz"
+  quiet $K run privileged --image=busybox --restart=Never --privileged -- true && bad "privileged pod admitted (Pod Security not enforced)" || ok "Pod Security 'restricted' rejects a privileged pod"
+
+  # NetworkPolicy: long-lived probe pods, then a pause, because kube-router programs a new pod's
+  # firewall a few seconds after it starts (a pod's very first packets are not yet filtered).
+  local bb='busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028'
+  probe_pod() { # probe_pod <namespace> <name> <labels-json>
+    kubectl --context "k3d-$cluster" -n "$1" run "$2" --restart=Never --image="$bb" --overrides="$(jq -nc --arg img "$bb" --argjson l "$3" \
+      '{apiVersion:"v1",metadata:{labels:$l},spec:{automountServiceAccountToken:false,terminationGracePeriodSeconds:0,securityContext:{runAsNonRoot:true,runAsUser:65534,seccompProfile:{type:"RuntimeDefault"}},containers:[{name:"p",image:$img,command:["sleep","600"],securityContext:{allowPrivilegeEscalation:false,capabilities:{drop:["ALL"]}}}]}}')" >/dev/null
+  }
+  kubectl --context "k3d-$cluster" create namespace other >/dev/null
+  probe_pod "$ns" p-app '{"app.kubernetes.io/name":"demo"}'; probe_pod "$ns" p-none '{"role":"probe"}'; probe_pod other p-other '{"role":"probe"}'
+  kubectl --context "k3d-$cluster" wait --for=condition=Ready -n "$ns" pod/p-app pod/p-none --timeout=120s >/dev/null
+  kubectl --context "k3d-$cluster" wait --for=condition=Ready -n other pod/p-other --timeout=120s >/dev/null
+  sleep 15
+  local pg web; pg=$($K get pod postgres-0 -o jsonpath='{.status.podIP}'); web=$($K get pod -l app.kubernetes.io/component=web -o jsonpath='{.items[0].status.podIP}')
+  reach() { # reach <namespace> <pod> <allow|deny> <description> <command>
+    local got=deny word=blocked; kubectl --context "k3d-$cluster" -n "$1" exec "$2" -- sh -c "$5" >/dev/null 2>&1 && got=allow
+    [ "$3" = allow ] && word=allowed
+    [ "$got" = "$3" ] && ok "netpol: $4 is $word" || bad "netpol: $4 should be $word (got: $got)"
+  }
+  reach "$ns" p-app  allow "app pod -> postgres:5432"           "nc -z -w 3 postgres 5432"
+  reach "$ns" p-app  allow "app pod -> cluster DNS"             "nslookup kubernetes.default.svc.cluster.local"
+  reach "$ns" p-app  deny  "app pod -> the internet"            "nc -z -w 3 1.1.1.1 443"
+  reach "$ns" p-none deny  "other pod in the namespace -> postgres" "nc -z -w 3 $pg 5432"
+  reach "$ns" p-none deny  "other pod in the namespace -> DNS"  "nslookup -timeout=3 kubernetes.default.svc.cluster.local"
+  reach other p-other deny "another namespace -> web pod"       "nc -z -w 3 $web 8080"
+  reach other p-other deny "another namespace -> postgres"      "nc -z -w 3 $pg 5432"
+  reach other p-other allow "another namespace -> the internet (control: no policy there)" "nc -z -w 3 1.1.1.1 443"
+
+  # A failing migration stops the deploy and leaves the running version serving.
+  local before after; before=$($K get deploy demo -o jsonpath='{.spec.template.spec.containers[0].image}')
+  cp cmd/server/main.go "$tmp/main.bak"
+  perl -0pe 's|logger.Info\("migrate: no migrations yet"\) // wire your migration tool here\n\t\treturn nil|return errors.New("selftest: migration failed")|' "$tmp/main.bak" > cmd/server/main.go
+  grep -q 'selftest: migration failed' cmd/server/main.go || bad "could not plant a failing migration"
+  if quiet scripts/k8s.sh deploy; then bad "deploy with a failing migration succeeded"
+  else
+    after=$($K get deploy demo -o jsonpath='{.spec.template.spec.containers[0].image}')
+    grep -q 'selftest: migration failed' "$tmp/last.log" && [ "$before" = "$after" ] \
+      && ok "a failing migration stops the deploy, prints the Job's logs, and the old version keeps serving" || { bad "failed-migration handling"; show_log; }
+  fi
+  cp "$tmp/main.bak" cmd/server/main.go
+  quiet scripts/k8s.sh down && ok "scripts/k8s.sh down deletes the cluster" || bad "k8s.sh down"
+  trap 'rm -rf "$tmp"' EXIT
+  unset KUBECONFIG K3D_CLUSTER
+  cd "$here" || return
+}
+
 which="${1:-all}"
 case "$which" in
-  all) section_core; section_security; section_python; section_typescript; section_go; section_rust ;;
-  core|security|python|typescript|go|rust) "section_$which" ;;
-  *) echo "usage: $0 [all|core|security|python|typescript|go|rust]"; exit 2 ;;
+  all) section_core; section_security; section_python; section_typescript; section_go; section_rust; section_deploy ;;
+  core|security|python|typescript|go|rust|deploy) "section_$which" ;;
+  *) echo "usage: $0 [all|core|security|python|typescript|go|rust|deploy]"; exit 2 ;;
 esac
 echo
 if [ "$fails" -eq 0 ]; then echo "SELFTEST PASSED ($skips skipped)"; else echo "SELFTEST FAILED: $fails check(s), $skips skipped"; exit 1; fi

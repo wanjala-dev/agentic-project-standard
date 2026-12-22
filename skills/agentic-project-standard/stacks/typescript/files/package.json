@@ -7,6 +7,8 @@
     "node": ">=26"
   },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
     "lint": "eslint .",
     "format": "prettier --check .",
     "format:write": "prettier --write .",

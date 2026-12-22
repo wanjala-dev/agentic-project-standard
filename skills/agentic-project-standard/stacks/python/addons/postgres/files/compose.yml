@@ -1,0 +1,23 @@
+# Local dependencies only: the app itself runs on your machine (or in k3d with --deploy k8s).
+#   docker compose up -d --wait     then DATABASE_URL=postgresql://app:local-only@localhost:5432/app
+# Bound to 127.0.0.1, so it isn't reachable from your network. These credentials are for this
+# throwaway local database only. Pinned by tag and digest, like every image.
+name: __K8S_NAME__
+services:
+  postgres:
+    image: postgres:18.1-bookworm@sha256:cc9f4143a8d2fa8cf3749d0cb4d26ecf2d53a77a2ac807e9ebd67ae22426221a
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: local-only
+      POSTGRES_DB: app
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "app", "-d", "app"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  pgdata:

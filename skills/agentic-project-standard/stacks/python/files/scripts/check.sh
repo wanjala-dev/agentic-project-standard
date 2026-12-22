@@ -9,5 +9,7 @@ step_types()    { uv run --locked mypy; }
 step_arch()     { [ -d tests/architecture ] || return 0; uv run --locked pytest tests/architecture -q -p no:randomly; }
 step_test()     { uv run --locked pytest -q --cov --cov-report=term-missing:skip-covered; }   # floor: [tool.coverage.report] fail_under
 step_security() { scripts/security.sh; }
+step_iac()      { scripts/container.sh lint; }   # Dockerfile, compose and Kubernetes misconfigurations (trivy)
+step_image()    { scripts/container.sh scan; }   # build the image; fail on fixable HIGH/CRITICAL CVEs (trivy)
 
-run_steps install format lint types arch test security -- "$@"
+run_steps install format lint types arch test security iac image -- "$@"

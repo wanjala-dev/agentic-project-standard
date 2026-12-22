@@ -1,0 +1,23 @@
+# The app as it runs everywhere. Overlays (local, prod) change only what differs: image, replicas,
+# config values. Apply order matters and scripts/k8s.sh does it in phases (see docs/runbooks/kubernetes.md):
+#   1. everything not labelled component=web or component=migrate (namespace, config, policies, database)
+#   2. the migrate Job, waited on until it completes
+#   3. the web Deployment and its Service, waited on until rolled out
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: __K8S_NAME__
+      app.kubernetes.io/managed-by: kustomize
+resources:
+  - serviceaccount.yaml
+  - networkpolicy.yaml
+  - deployment.yaml
+  - service.yaml
+  - pdb.yaml
+  - migrate-job.yaml
+configMapGenerator:
+  - name: __K8S_NAME__-config
+    literals:
+      - APP_ENV=base
+      - LOG_LEVEL=INFO

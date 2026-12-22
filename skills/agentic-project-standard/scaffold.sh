@@ -8,6 +8,7 @@
 #     --addons    comma list: django, celery (python only), postgres (any)
 #     --profile   prototype | service | product                 (default: service)
 #     --ci        github | gitlab | buildkite | none            (default: github)
+#     --deploy    none | k8s: Kustomize manifests + a local k3d cluster  (default: none)
 #     --ddd / --no-ddd   strategic DDD docs: glossary, context map, canvas (default: on for product)
 #     --agents    comma list of agents to write hook config for: claude, codex, cursor, copilot,
 #                 gemini, or "all"                              (default: all)
@@ -21,6 +22,7 @@
 #     --json      print a machine-readable result on stdout (for agents and scripts)
 #     --dry-run   show what would be copied or skipped; write nothing
 #     --interactive  ask on stdin even when not a terminal (for scripted answers)
+#   Every language stack gets a Dockerfile and the runtime contract (docs/runbooks/runtime.md).
 #   scaffold.sh <dir> <python|common> [name]                    legacy form (common = --lang none)
 set -euo pipefail
 # Portable to macOS bash 3.2: empty arrays are expanded as ${a[@]+"${a[@]}"} under set -u.
@@ -28,7 +30,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 version="$(cat "$here/VERSION" 2>/dev/null || echo 0.0.0)"
 LANGS="python typescript go rust none"
-lang="" addons="" profile="" ci="" ddd="" agents="" name="" gomod="" target="" interactive=false
+lang="" addons="" profile="" ci="" deploy="" ddd="" agents="" name="" gomod="" target="" interactive=false
 ai_attr="none" pyver="3.14" linelen="" json=false dry=false
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -57,6 +59,7 @@ else
       --addons) addons="$2"; shift 2 ;;
       --profile) profile="$2"; shift 2 ;;
       --ci) ci="$2"; shift 2 ;;
+      --deploy) deploy="$2"; shift 2 ;;
       --ddd) ddd=true; shift ;;
       --no-ddd) ddd=false; shift ;;
       --agents) agents="$2"; shift 2 ;;
@@ -69,7 +72,7 @@ else
       --dry-run) dry=true; shift ;;
       --interactive) interactive=true; shift ;;
       --version) echo "$version"; exit 0 ;;
-      -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+      -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
       -*) die "unknown option $1" ;;
       *) [ -z "$target" ] || die "more than one target dir"; target="$1"; shift ;;
     esac
@@ -89,14 +92,17 @@ if [ -z "$target" ] || $interactive; then   # interactive (answers read from std
   [ "$addons" = none ] && addons=""
   ask profile "Profile" "service" prototype service product
   ask ci      "CI system" "github" github gitlab buildkite none
+  if [ "$lang" != none ]; then ask deploy "Deploy target" "none" none k8s; fi
   ask name    "Project name" "$(basename "$target")"
   if [ "$lang" = go ]; then ask gomod "Go module path" "example.com/$name"; fi
 fi
 
-lang="${lang:-python}"; profile="${profile:-service}"; ci="${ci:-github}"; agents="${agents:-all}"
+lang="${lang:-python}"; profile="${profile:-service}"; ci="${ci:-github}"; agents="${agents:-all}"; deploy="${deploy:-none}"
 in_list "$lang" $LANGS || die "unknown --lang '$lang' (choose: $LANGS)"
 in_list "$profile" prototype service product || die "unknown --profile '$profile'"
 in_list "$ci" github gitlab buildkite none || die "unknown --ci '$ci' (github, gitlab, buildkite, none)"
+in_list "$deploy" none k8s || die "unknown --deploy '$deploy' (none, k8s)"
+[ "$deploy" = none ] || [ "$lang" != none ] || die "--deploy $deploy needs a language stack (there is no app image to deploy)"
 in_list "$ai_attr" none allowed || die "unknown --ai-attribution '$ai_attr' (none, allowed)"
 [[ "$pyver" =~ ^3\.[0-9]+$ ]] || die "--python must look like 3.14"
 [ -z "$linelen" ] || [[ "$linelen" =~ ^[0-9]+$ ]] || die "--line-length must be a number"
@@ -106,6 +112,8 @@ if [ -d "$target" ]; then target="$(cd "$target" && pwd)"; fi
 name="${name:-$(basename "$target")}"
 [[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || die "project name '$name' must be lowercase letters, digits, . _ -"
 gomod="${gomod:-example.com/$name}"
+# Name for images, Kubernetes objects and the k3d cluster: DNS-1123 (lowercase, digits, '-'), <= 30 chars.
+k8s_name="$(printf '%s' "$name" | tr '._' '--' | cut -c1-30 | sed 's/-*$//')"
 
 addon_list=()
 IFS=',' read -r -a _raw <<<"$addons"
@@ -154,6 +162,11 @@ copy_file() { # copy_file <src> <dest-rel>
 for a in ${addon_list[@]+"${addon_list[@]}"}; do copy_tree "$here/stacks/python/addons/$a/files"; done
 copy_tree "$here/starter/common"
 $ddd && copy_tree "$here/starter/ddd"
+[ "$lang" != none ] && copy_tree "$here/starter/runtime"
+if [ "$deploy" = k8s ]; then
+  copy_tree "$here/starter/deploy-k8s"
+  in_list postgres ${addon_list[@]+"${addon_list[@]}"} && copy_tree "$here/starter/deploy-k8s-postgres"
+fi
 for a in ${agent_list[@]+"${agent_list[@]}"}; do [ "$a" != claude ] && copy_tree "$here/starter/agents/$a"; done
 
 # CI: one small pipeline file per provider; they all call scripts/check.sh.
@@ -201,7 +214,12 @@ if ! $dry; then
   }
   subst pyproject.toml __PROJECT_NAME__ "$name"
   subst package.json __PROJECT_NAME__ "$name"
-  if [ "$lang" = go ]; then for f in "${copied[@]}"; do case "$f" in *.go|go.mod|.golangci.yml) subst "$f" __GO_MODULE__ "$gomod" ;; esac; done; fi
+  if [ "$lang" = go ]; then for f in ${copied[@]+"${copied[@]}"}; do case "$f" in *.go|go.mod|.golangci.yml) subst "$f" __GO_MODULE__ "$gomod" ;; esac; done; fi
+  for f in ${copied[@]+"${copied[@]}"}; do case "$f" in scripts/container.sh|scripts/k8s.sh|compose.yml|deploy/*.yaml|docs/runbooks/*.md) subst "$f" __K8S_NAME__ "$k8s_name" ;; esac; done
+  # The local overlay pulls in the Postgres component only when the add-on was chosen.
+  if [ "$deploy" = k8s ] && ! in_list postgres ${addon_list[@]+"${addon_list[@]}"}; then
+    drop_lines deploy/k8s/overlays/local/kustomization.yaml 'components'
+  fi
 
   # House preferences.
   if [ "$ai_attr" = none ]; then attr="No AI co-author or attribution trailers on commits or PRs."
@@ -213,6 +231,9 @@ if ! $dry; then
     subst pyproject.toml '>=3.14' ">=$pyver"
     subst pyproject.toml 'py314' "py$(echo "$pyver" | tr -d .)"
     was_copied .python-version && echo "$pyver" > "$target/.python-version"
+    # The pinned digest belongs to the 3.14 image: drop it rather than run a mismatched base. doctor flags
+    # the unpinned FROM until you pin the new one.
+    subst Dockerfile 'python:3.14-slim-bookworm@sha256:[0-9a-f]*' "python:$pyver-slim-bookworm"
   fi
   if [ -n "$linelen" ]; then
     subst pyproject.toml 'line-length = 120' "line-length = $linelen"
@@ -223,7 +244,7 @@ if ! $dry; then
   subst AGENTS.md "<project name>" "$name"
   subst AGENTS.md "- Profile: <prototype | service | product>." "- Profile: $profile."
   subst AGENTS.md "<Language + framework + versions, database, queue, frontend, infra target. Link the stack ADR.>" \
-    "Scaffolded as: $stack_line (CI: $ci). <Add versions, database, queue, frontend, infra target; link the stack ADR.>"
+    "Scaffolded as: $stack_line (CI: $ci, deploy: $deploy). <Add versions, database, queue, frontend, infra target; link the stack ADR.>"
   if $ddd; then subst AGENTS.md ' <!--ddd-->' ''; else drop_lines AGENTS.md '<!--ddd-->'; fi
   [ "$lang" = none ] && drop_lines AGENTS.md 'scripts/new-module.sh'
   subst docs/architecture/README.md __STANDARD_VERSION__ "$version"
@@ -248,6 +269,7 @@ if ! $dry; then
   "addons": [$addons_json],
   "profile": "$profile",
   "ci": "$ci",
+  "deploy": "$deploy",
   "ddd": $ddd,
   "agents": [$agents_json]
 }
@@ -272,6 +294,15 @@ case "$lang" in
   rust)       next+=("scripts/install-tools.sh cargo-deny cargo-llvm-cov && scripts/check.sh") ;;
   none)       next+=("scripts/install-tools.sh, then add your stack's steps to scripts/check.sh") ;;
 esac
+if [ "$lang" != none ]; then
+  next+=("Container: scripts/container.sh build, then docker run --rm -p 8080:8080 $k8s_name:dev (contract: docs/runbooks/runtime.md)")
+fi
+if [ "$lang" = python ] && [ "$pyver" != 3.14 ]; then
+  next+=("Pin the Dockerfile's base image: docker buildx imagetools inspect python:$pyver-slim-bookworm, then add @sha256:<digest> to both FROM lines")
+fi
+if [ "$deploy" = k8s ]; then
+  next+=("Kubernetes: scripts/install-tools.sh kubectl k3d && scripts/k8s.sh up && scripts/k8s.sh deploy && scripts/k8s.sh forward (docs/runbooks/kubernetes.md)")
+fi
 if [ -n "$linelen" ]; then case "$lang" in
   python)     next+=("You changed the line length: reformat once with 'uv run ruff format .' before the first check.") ;;
   typescript) next+=("You changed the line length: reformat once with 'npm run format:write' before the first check.") ;;
@@ -287,14 +318,14 @@ esac
 if $json; then
   jstr() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
   jarr() { local out="" x; for x in "$@"; do out="$out${out:+, }\"$(jstr "$x")\""; done; printf '[%s]' "$out"; }
-  printf '{"name": "%s", "version": "%s", "target": "%s", "lang": "%s", "addons": %s, "profile": "%s", "ci": "%s", "ddd": %s, "agents": %s, "dry_run": %s, "copied": %s, "skipped": %s, "next": %s}\n' \
-    "$(jstr "$name")" "$version" "$(jstr "$target")" "$lang" "$(jarr ${addon_list[@]+"${addon_list[@]}"})" "$profile" "$ci" "$ddd" \
+  printf '{"name": "%s", "version": "%s", "target": "%s", "lang": "%s", "addons": %s, "profile": "%s", "ci": "%s", "deploy": "%s", "ddd": %s, "agents": %s, "dry_run": %s, "copied": %s, "skipped": %s, "next": %s}\n' \
+    "$(jstr "$name")" "$version" "$(jstr "$target")" "$lang" "$(jarr ${addon_list[@]+"${addon_list[@]}"})" "$profile" "$ci" "$deploy" "$ddd" \
     "$(jarr ${agent_list[@]+"${agent_list[@]}"})" "$dry" "$(jarr ${copied[@]+"${copied[@]}"})" "$(jarr ${skipped[@]+"${skipped[@]}"})" "$(jarr "${next[@]}")"
   exit 0
 fi
 
 $dry && echo "DRY RUN: nothing written."
-echo "Scaffolded '$name' ($stack_line, $profile, ci: $ci) into $target"
+echo "Scaffolded '$name' ($stack_line, $profile, ci: $ci, deploy: $deploy) into $target"
 echo "  copied:  ${#copied[@]} files"
 if [ "${#skipped[@]}" -gt 0 ]; then
   echo "  SKIPPED (already exist, merge by hand):"

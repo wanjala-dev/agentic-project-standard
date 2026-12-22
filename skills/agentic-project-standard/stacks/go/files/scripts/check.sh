@@ -17,5 +17,7 @@ step_test() {
 }
 step_vulns()    { govulncheck ./...; }          # Go's official scanner: reports only vulnerabilities your code can reach
 step_security() { scripts/security.sh; }
+step_iac()      { scripts/container.sh lint; }   # Dockerfile, compose and Kubernetes misconfigurations (trivy)
+step_image()    { scripts/container.sh scan; }   # build the image; fail on fixable HIGH/CRITICAL CVEs (trivy)
 
-run_steps install format lint arch test vulns security -- "$@"
+run_steps install format lint arch test vulns security iac image -- "$@"

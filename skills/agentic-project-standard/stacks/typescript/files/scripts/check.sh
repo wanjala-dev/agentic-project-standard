@@ -10,5 +10,7 @@ step_arch()     { [ -d tests/architecture ] || return 0; npm run -s test:arch &&
 step_deadcode() { npm run -s knip; }
 step_test()     { npm run -s test:coverage; }   # floor: coverage.thresholds in vitest.config.ts
 step_security() { scripts/security.sh; }
+step_iac()      { scripts/container.sh lint; }   # Dockerfile, compose and Kubernetes misconfigurations (trivy)
+step_image()    { scripts/container.sh scan; }   # build the image; fail on fixable HIGH/CRITICAL CVEs (trivy)
 
-run_steps install format lint types arch deadcode test security -- "$@"
+run_steps install format lint types arch deadcode test security iac image -- "$@"

@@ -12,6 +12,15 @@ updates:
     groups:
       dev-tools:
         dependency-type: development
+  - package-ecosystem: docker # Dockerfile base images: bumps the tag and the pinned digest
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      base-images:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
