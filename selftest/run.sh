@@ -149,7 +149,9 @@ section_security() {
   command -v curl >/dev/null 2>&1 || { skip "security (curl not installed)"; return; }
   local p="$tmp/sec"; scaffold --lang none --ci none --name sec "$p"; cd "$p" || return
   gitinit
-  if quiet scripts/install-tools.sh; then ok "installer fetches gitleaks, osv-scanner, lefthook"; else bad "installer"; show_log; cd "$here"; return; fi
+  # CI is unset for the installer here: in CI it deliberately skips enabling git hooks, and this section tests them.
+  if quiet env -u CI scripts/install-tools.sh; then ok "installer fetches gitleaks, osv-scanner, lefthook"; else bad "installer"; show_log; cd "$here"; return; fi
+  [ -f .git/hooks/pre-commit ] && ok "installer enables the git hooks (outside CI)" || bad "git hooks not enabled"
   info "$(.tools/bin/gitleaks version 2>/dev/null) / $(.tools/bin/osv-scanner --version 2>/dev/null | head -1) / lefthook $(.tools/bin/lefthook version 2>/dev/null)"
   quiet scripts/install-tools.sh && ! grep -q 'installed' "$tmp/last.log" && ok "installer is idempotent (nothing re-downloaded)" || bad "installer re-downloaded"
   # Tamper: corrupt every pinned gitleaks checksum; the installer must refuse.
