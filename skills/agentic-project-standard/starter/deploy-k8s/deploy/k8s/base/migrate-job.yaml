@@ -1,0 +1,44 @@
+# Schema migrations run here, once per deploy, before the new web pods start. Never as a side effect
+# of the web process starting (several replicas would race). Jobs are immutable: scripts/k8s.sh
+# deletes the previous run before applying this one.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: __K8S_NAME__-migrate
+  labels:
+    app.kubernetes.io/name: __K8S_NAME__
+    app.kubernetes.io/component: migrate
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: __K8S_NAME__
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      serviceAccountName: __K8S_NAME__
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: migrate
+          image: app
+          args: [migrate]
+          envFrom:
+            - configMapRef: { name: __K8S_NAME__-config }
+            - secretRef: { name: __K8S_NAME__-secrets, optional: true }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }

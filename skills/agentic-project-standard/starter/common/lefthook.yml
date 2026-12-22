@@ -1,5 +1,6 @@
 # Git hooks for humans (agents get the same checks from .claude/hooks). Enabled by scripts/install-tools.sh.
-# pre-commit is fast (changed files + staged secrets); pre-push runs the full gate that CI runs.
+# pre-commit is fast (changed files + staged secrets); pre-push runs the gate CI runs, minus the slow
+# image build + scan (CI runs that; run it yourself with `scripts/check.sh image`).
 pre-commit:
   parallel: true
   commands:
@@ -10,4 +11,4 @@ pre-commit:
 pre-push:
   commands:
     check:
-      run: scripts/check.sh
+      run: CHECK_SKIP=image scripts/check.sh

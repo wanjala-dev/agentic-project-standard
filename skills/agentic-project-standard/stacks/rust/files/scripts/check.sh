@@ -27,5 +27,7 @@ step_test() {
 }
 step_deny()     { cargo deny check; }           # advisories (RustSec), licenses, bans, sources: see deny.toml
 step_security() { scripts/security.sh; }
+step_iac()      { scripts/container.sh lint; }   # Dockerfile, compose and Kubernetes misconfigurations (trivy)
+step_image()    { scripts/container.sh scan; }   # build the image; fail on fixable HIGH/CRITICAL CVEs (trivy)
 
-run_steps format lint arch test deny security -- "$@"
+run_steps format lint arch test deny security iac image -- "$@"

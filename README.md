@@ -17,7 +17,15 @@ Run one command, answer a few questions, and get a repo where the rules are **en
   architecture tests, tests with a coverage floor, and security scans.
 - **Architecture tests** that fail with the file, the line and the fix when a module boundary is crossed.
 - **Security by default, with free open-source tools:** gitleaks (secrets), osv-scanner (vulnerable
-  dependencies), govulncheck, cargo-deny, all installed pinned and checksum-verified. See [TOOLS.md](skills/agentic-project-standard/TOOLS.md).
+  dependencies), trivy (container images and Kubernetes/Dockerfile misconfigurations), govulncheck,
+  cargo-deny, all installed pinned and checksum-verified. See [TOOLS.md](skills/agentic-project-standard/TOOLS.md).
+- **A container from day one:** each stack ships a small health server (`/healthz`, `/readyz`, SIGTERM
+  drain, a `migrate` command) and a multi-stage Dockerfile: base images pinned by digest, non-root, no
+  package manager at runtime. The gate builds and scans the image.
+- **Kubernetes when you want it (`--deploy k8s`):** Kustomize base + `local`/`prod` overlays (restricted
+  Pod Security, default-deny NetworkPolicy, probes, limits, a migrate Job) and a local k3d cluster that
+  actually enforces NetworkPolicy. One command deploys in phases: database, migration, then the app.
+  No Terraform or cloud setup; bring your own cluster for production.
 - **Agent guardrails:** hooks that block pushes to `main` and writes to secrets, and fail closed.
 - **Your CI:** GitHub Actions, GitLab CI or Buildkite, each a few lines that call the gate.
 
@@ -49,10 +57,12 @@ agentic-project-standard/scaffold.sh            # interactive
 agentic-project-standard/scaffold.sh --lang python --addons django,celery,postgres ./my-service
 agentic-project-standard/scaffold.sh --lang typescript --ci gitlab ./my-api
 agentic-project-standard/scaffold.sh --lang go --module github.com/me/svc --ci buildkite ./svc
+agentic-project-standard/scaffold.sh --lang go --addons postgres --deploy k8s ./svc   # + Kubernetes
 agentic-project-standard/scaffold.sh --lang rust ./engine
 agentic-project-standard/doctor.sh ./existing-repo      # what would it take to meet the standard?
 ```
-Then, in the new repo: `scripts/install-tools.sh && scripts/check.sh`.
+Then, in the new repo: `scripts/install-tools.sh && scripts/check.sh`. With `--deploy k8s`:
+`scripts/install-tools.sh kubectl k3d && scripts/k8s.sh up && scripts/k8s.sh deploy`.
 
 ## What makes it agentic
 
@@ -105,8 +115,9 @@ it is caught. Raw results: [`evals/results/`](evals/results/).
 
 ## Changing the standard
 
-Change it here, then run `selftest/run.sh [core|security|python|typescript|go|rust]` (each section needs
-its toolchain; missing ones are skipped locally). CI runs every section with its toolchain, plus
+Change it here, then run `selftest/run.sh [core|security|python|typescript|go|rust|deploy]` (each section
+needs its toolchain; missing ones are skipped locally; `deploy` needs Docker and creates, then deletes, its
+own throwaway k3d cluster). CI runs every section with its toolchain, plus
 a zizmor audit of every workflow. Lessons from real projects land here, not only in the project.
 
 ## Credits

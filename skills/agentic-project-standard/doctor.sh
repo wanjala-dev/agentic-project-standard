@@ -128,6 +128,23 @@ fi
 latest=$(grep -rnE '(image:|FROM|docker#[^:]*:).*:latest|image: *[a-z0-9./-]+ *$' Dockerfile* docker-compose*.yml compose*.yml .gitlab-ci.yml .buildkite 2>/dev/null | grep -v '^\s*#' | head -3 | tr '\n' ' ')
 if [ -n "$latest" ]; then add no-latest fail "unpinned or :latest container image: $latest" "Pin an exact tag (and a digest for images you execute)."
 else add no-latest pass "no :latest container images"; fi
+# ---- containers and deploy ---------------------------------------------------------------
+if [ -f Dockerfile ]; then
+  stages=$(sed -nE 's/^FROM .* AS ([A-Za-z0-9_.-]+).*//Ip' Dockerfile | tr '
+' '|')
+  nodigest=$(grep -E '^FROM ' Dockerfile | awk '{print $2}' | grep -v '@sha256:' | grep -vxE "scratch|${stages%|}" | sort -u | tr '
+' ' ')
+  if [ -n "$nodigest" ]; then add images-pinned warn "Dockerfile base images without a digest: $nodigest" "Pin each FROM by tag and digest (docker buildx imagetools inspect <image:tag> prints it); the update bot bumps both."
+  else add images-pinned pass "Dockerfile base images are pinned by digest"; fi
+  if grep -qE '^USER +([1-9][0-9]*)(:[0-9]+)? *$' Dockerfile; then add image-user pass "the image runs as a numeric non-root user"
+  else add image-user fail "the Dockerfile doesn't end with a numeric non-root USER" "Add 'USER 65532:65532' (or the base image's numeric non-root uid) so Kubernetes can enforce runAsNonRoot."; fi
+elif [ "$lang" != none ]; then
+  add container warn "no Dockerfile" "Re-run '$scaffold_cmd' to add the stack's Dockerfile and docs/runbooks/runtime.md."
+fi
+if [ -d deploy/k8s ]; then
+  if grep -rqs 'name: default-deny' deploy/k8s; then add netpol pass "Kubernetes manifests start from a default-deny NetworkPolicy"
+  else add netpol warn "no default-deny NetworkPolicy under deploy/k8s" "Add one (see the standard's starter/deploy-k8s/deploy/k8s/base/networkpolicy.yaml) and allow traffic explicitly."; fi
+fi
 if [ -f .github/dependabot.yml ] || [ -f renovate.json ] || [ -f .renovaterc ] || [ -f .renovaterc.json ]; then add update-bot pass "a dependency update bot is configured"
 else add update-bot warn "no dependency update bot configured (pins without updates go stale)" "Add .github/dependabot.yml (GitHub) or renovate.json (anywhere)."; fi
 

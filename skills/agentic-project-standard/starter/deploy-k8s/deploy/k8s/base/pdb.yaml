@@ -1,0 +1,14 @@
+# Voluntary disruptions (node drains, upgrades) take at most one pod at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: __K8S_NAME__
+  labels:
+    app.kubernetes.io/name: __K8S_NAME__
+    app.kubernetes.io/component: web
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: __K8S_NAME__
+      app.kubernetes.io/component: web

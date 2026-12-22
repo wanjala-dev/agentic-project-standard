@@ -68,11 +68,12 @@ scaffold.sh --lang python --addons django,celery,postgres --profile service ./sv
 scaffold.sh --lang typescript --ci gitlab ./web-api
 scaffold.sh --lang go --module github.com/acme/svc --ci buildkite ./svc
 scaffold.sh --lang rust --profile product ./engine
+scaffold.sh --lang go --addons postgres --deploy k8s ./svc   # + Kustomize manifests and a local k3d cluster
 scaffold.sh --lang none ./anything            # common kit only
 scaffold.sh --lang go --json --dry-run ./svc  # machine-readable plan, nothing written
 ```
-(`scaffold.sh` and `doctor.sh` are in this skill's directory: `${CLAUDE_SKILL_DIR}/scaffold.sh`.) An agent asks the owner for language, add-ons, profile
-and CI system (or uses what they already said), then runs the flag form; `--json` gives it the list of
+(`scaffold.sh` and `doctor.sh` are in this skill's directory: `${CLAUDE_SKILL_DIR}/scaffold.sh`.) An agent asks the owner for language, add-ons, profile,
+CI system and deploy target (or uses what they already said), then runs the flag form; `--json` gives it the list of
 copied and skipped files and the next steps. The scaffold **never overwrites existing files** (they
 are listed as skipped, to merge by hand), records the choices in `AGENTS.md` and
 `.agentic-standard.json` (with the standard's version), and initializes git on `main` if needed.
@@ -83,12 +84,15 @@ are listed as skipped, to merge by hand), records the choices in `AGENTS.md` and
 | `--addons` | django, celery (python); postgres (any) |
 | `--profile` | service, prototype, product |
 | `--ci` | github, gitlab, buildkite, none |
+| `--deploy` | none, k8s: Kustomize base + `local`/`prod` overlays, k3d cluster config, `scripts/k8s.sh` (no Terraform or cloud setup) |
 | `--ddd` / `--no-ddd` | glossary, context map and context canvas; on by default only for `product` |
 | `--ai-attribution`, `--python`, `--line-length` | house preferences: `none`, `3.14`, per-language default |
 
 **One gate everywhere: `scripts/check.sh`.** Git hooks (lefthook), agents and every CI system run
 the same script: locked install → format → lint → types → architecture tests → tests with a coverage
-floor (80%) → security. `scripts/check.sh format lint` runs chosen steps. CI files are a few lines
+floor (80%) → security → iac (trivy config: Dockerfile and rendered Kubernetes overlays) → image (build the
+image, fail on fixable HIGH/CRITICAL CVEs). `scripts/check.sh format lint` runs chosen steps; the pre-push
+hook skips only the slow `image` step (`CHECK_SKIP=image`), which CI runs. CI files are a few lines
 that call it, so changing CI provider changes one small file.
 
 | Stack | Gate steps beyond the common ones | Architecture tests |
@@ -102,7 +106,22 @@ that call it, so changing CI provider changes one small file.
 staged changes and history) and **osv-scanner** (known-vulnerable dependencies in any lockfile).
 `scripts/install-tools.sh` installs them pinned and SHA-256-verified into `.tools/bin`. All are open
 source and free for commercial use (see `TOOLS.md`). Exceptions need a reason and an expiry
-(`.gitleaksignore`, `osv-scanner.toml`).
+(`.gitleaksignore`, `osv-scanner.toml`, `.trivyignore`).
+
+**A container from day one, on every stack.** The composition root is a tiny standard-library server
+that keeps the **runtime contract** (`docs/runbooks/runtime.md`): config from env, `HOST`/`PORT`,
+`/healthz` (alive) and `/readyz` (can take traffic), JSON logs on stdout, drain and exit 0 on SIGTERM,
+and a `migrate` command run as its own step. The Dockerfile is multi-stage, pins base images by tag and
+digest, runs as a numeric non-root user and ships no package manager. `scripts/container.sh
+build|scan|lint`. Replace the server with your framework when you need one; keep the contract.
+
+**Kubernetes (`--deploy k8s`).** `deploy/k8s/base` (Deployment, Service, PDB, migrate Job, default-deny
+NetworkPolicy) plus `overlays/local` and `overlays/prod`, in a namespace that enforces Pod Security
+`restricted`. Locally it runs on k3d, which enforces NetworkPolicy (Docker Desktop's Kubernetes doesn't):
+`scripts/k8s.sh up`, `deploy` (build, import, then apply in phases: dependencies → migrate Job → web),
+`forward`, `down`. Every kubectl call names the k3d context, so it can't touch another cluster.
+Production gets a starting overlay and a runbook (`docs/runbooks/kubernetes.md`), not infrastructure:
+the cluster, registry and secret manager are the owner's choice.
 
 | Add-on | Gives you |
 |---|---|
@@ -228,7 +247,7 @@ Do all of this before the first feature. Each item is small; skipping it is what
 - [ ] One documented command to run it locally, with prod-like topology (containers; k3d/kind if
       the target is Kubernetes. Don't validate network policy on a cluster that doesn't
       enforce it).
-- [ ] `/health` endpoint plus dependency health checks.
+- [ ] `/healthz` (liveness) and `/readyz` (readiness, with dependency checks) per the runtime contract.
 - [ ] Every request, task and query is **named and costed** in telemetry (`operations.md` §3);
       timeouts and bounds on all IO, pools and queues (`operations.md` §4).
 - [ ] Structured logging: a module-level logger, never `print`, with context IDs on every line,
@@ -237,15 +256,16 @@ Do all of this before the first feature. Each item is small; skipping it is what
 - [ ] Schema migrations and seed data run in a dedicated migrate step or job, never as a side effect
       of the web process starting. One canonical seed command.
 - [ ] Background work goes through a queue with workers. HTTP handlers stay fast.
-- [ ] Containers run non-root with pinned base images and resource limits.
+- [ ] Containers run as a numeric non-root user, read-only root filesystem, base images pinned by digest,
+      no package manager at runtime, resource limits set; the image is scanned in the gate.
 
 **Security baseline**
 - [ ] Authn/authz decided in an ADR. Permission checks live in the capability/use case, not only
       in the UI or a single door.
 - [ ] Append-only audit log for security-relevant actions.
 - [ ] Rate limiting on auth and public endpoints. Sensitive parameters are scrubbed from error reports.
-- [ ] Dependency scanning in the gate (osv-scanner; plus govulncheck / cargo-deny); image scanning
-      once you ship containers.
+- [ ] Dependency scanning in the gate (osv-scanner; plus govulncheck / cargo-deny) and image +
+      configuration scanning (trivy).
 
 ## Part 3: Building features
 

@@ -1,0 +1,25 @@
+# Production. Your CD pipeline renders this overlay with the image digest it just built and pushed:
+#   cd deploy/k8s/overlays/prod && kustomize edit set image app=REGISTRY/__K8S_NAME__@sha256:<digest>
+# then applies it in the same three phases as scripts/k8s.sh (docs/runbooks/kubernetes.md).
+#
+# Secrets are NOT generated here: create Secret "__K8S_NAME__-secrets" (DATABASE_URL, ...) from your secret
+# manager (External Secrets Operator, Sealed Secrets, SOPS, or your platform's equivalent).
+#
+# The database is outside the cluster in prod, so the app needs an egress rule to reach it. Add a
+# NetworkPolicy with an ipBlock for your database subnet, for the web AND migrate pods. For example:
+#   egress: [{ to: [{ ipBlock: { cidr: 10.0.0.0/24 } }], ports: [{ protocol: TCP, port: 5432 }] }]
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: __K8S_NAME__
+resources:
+  - namespace.yaml
+  - ../../base
+images:
+  - name: app
+    newName: registry.example.com/__K8S_NAME__   # replace with your registry
+    newTag: set-by-cd                  # CD sets a digest; never deploy a mutable tag
+configMapGenerator:
+  - name: __K8S_NAME__-config
+    behavior: merge
+    literals:
+      - APP_ENV=prod

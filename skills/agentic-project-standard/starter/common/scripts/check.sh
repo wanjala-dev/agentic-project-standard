@@ -7,5 +7,7 @@
 step_format()   { return 0; }
 step_lint()     { return 0; }
 step_security() { scripts/security.sh; }
+step_iac()      { scripts/container.sh lint; }   # Dockerfile, compose and Kubernetes misconfigurations (trivy)
+step_image()    { scripts/container.sh scan; }   # build the image; fail on fixable HIGH/CRITICAL CVEs (trivy)
 
-run_steps format lint security -- "$@"
+run_steps format lint security iac image -- "$@"

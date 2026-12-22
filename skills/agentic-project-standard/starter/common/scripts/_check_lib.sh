@@ -2,6 +2,7 @@
 #   scripts/check.sh                 all steps (what CI and pre-push run)
 #   scripts/check.sh format lint     only those steps
 #   scripts/check.sh --list          list step names
+#   CHECK_SKIP="image" scripts/check.sh   all steps except those (the pre-push hook skips the slow image build)
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[1]}")/.."
 export PATH="$PWD/.tools/bin:$PATH"
@@ -17,6 +18,7 @@ run_steps() { # run_steps <all steps...> -- <requested steps...>
   [ "${#want[@]}" -eq 0 ] && want=("${all[@]}")
   for s in "${want[@]}"; do
     if ! declare -F "step_$s" >/dev/null; then echo "check: unknown step '$s' (steps: ${all[*]})" >&2; exit 2; fi
+    case " ${CHECK_SKIP:-} " in *" $s "*) echo "==> $s (skipped: CHECK_SKIP)"; continue ;; esac
     echo "==> $s"
     if ! "step_$s"; then failed+=("$s"); [ "${CHECK_KEEP_GOING:-0}" = 1 ] || break; fi
   done

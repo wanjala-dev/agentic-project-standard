@@ -1,11 +1,41 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", "docker:pinDigests", "helpers:pinGitHubActionDigests"],
+  "extends": [
+    "config:recommended",
+    "docker:pinDigests",
+    "helpers:pinGitHubActionDigests"
+  ],
   "minimumReleaseAge": "7 days",
   "osvVulnerabilityAlerts": true,
-  "lockFileMaintenance": { "enabled": true, "schedule": ["before 6am on monday"] },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on monday"
+    ]
+  },
   "packageRules": [
-    { "matchDepTypes": ["devDependencies", "dev", "dev-dependencies"], "groupName": "dev tools" },
-    { "matchManagers": ["gitlabci", "buildkite", "dockerfile"], "groupName": "CI images" }
-  ]
+    {
+      "matchDepTypes": [
+        "devDependencies",
+        "dev",
+        "dev-dependencies"
+      ],
+      "groupName": "dev tools"
+    },
+    {
+      "matchManagers": [
+        "gitlabci",
+        "buildkite",
+        "dockerfile",
+        "kubernetes",
+        "docker-compose"
+      ],
+      "groupName": "CI images"
+    }
+  ],
+  "kubernetes": {
+    "managerFilePatterns": [
+      "/(^|/)deploy/k8s/.+\\.ya?ml$/"
+    ]
+  }
 }

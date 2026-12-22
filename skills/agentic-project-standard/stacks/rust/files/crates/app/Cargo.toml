@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 shared_kernel = { path = "../shared_kernel" }
+signal-hook = "0.3"
 
 [lints]
 workspace = true

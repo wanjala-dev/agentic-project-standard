@@ -12,3 +12,9 @@ node_modules
 docs
 tests
 .claude
+.tools
+target
+dist
+coverage
+cover.out
+deploy

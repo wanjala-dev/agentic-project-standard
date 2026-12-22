@@ -1,0 +1,25 @@
+# Local: the k3d cluster from deploy/k3d/cluster.yaml. scripts/k8s.sh deploy builds the image, imports
+# it into the cluster (no registry) and applies this overlay in phases.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: __K8S_NAME__
+resources:
+  - namespace.yaml
+  - ../../base
+components:
+  - ../../components/postgres-local
+images:
+  - name: app
+    newName: __K8S_NAME__
+    newTag: dev            # scripts/k8s.sh deploy replaces this with a unique tag per build
+configMapGenerator:
+  - name: __K8S_NAME__-config
+    behavior: merge
+    literals:
+      - APP_ENV=local
+patches:
+  - target: { kind: Deployment, name: __K8S_NAME__ }
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1

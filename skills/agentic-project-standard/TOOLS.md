@@ -10,6 +10,7 @@ each stack's manifest.
 |---|---|---|
 | [gitleaks](https://github.com/gitleaks/gitleaks) (CLI) | Finds secrets in the working tree, staged changes and git history | MIT |
 | [osv-scanner](https://github.com/google/osv-scanner) | Finds dependencies with known vulnerabilities, from any lockfile | Apache-2.0 |
+| [trivy](https://github.com/aquasecurity/trivy) (CLI) | Scans the built image for vulnerable OS and language packages, and the Dockerfile and rendered Kubernetes manifests for misconfigurations | Apache-2.0 |
 | [govulncheck](https://github.com/golang/vuln) | Go: reports vulnerabilities your code can actually reach | BSD-3-Clause |
 | [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) | Rust: advisories, licenses, banned crates, allowed sources | MIT OR Apache-2.0 |
 | [zizmor](https://github.com/zizmorcore/zizmor) | Audits GitHub Actions workflows | MIT |
@@ -34,6 +35,26 @@ license that restricts some commercial uses, so they are not bundled either.
 | golangci-lint | Go linters | GPL-3.0 (see note) |
 | clippy, rustfmt | Rust lint/format | MIT OR Apache-2.0 |
 | cargo-llvm-cov | Rust coverage | MIT OR Apache-2.0 |
+
+## Containers and Kubernetes
+| Tool | Used for | License |
+|---|---|---|
+| A Docker-compatible engine | Building and running images; k3d runs on it | see note |
+| [kubectl](https://github.com/kubernetes/kubectl) (includes Kustomize) | Rendering overlays, applying manifests | Apache-2.0 |
+| [k3d](https://github.com/k3d-io/k3d) | Local Kubernetes (k3s in Docker) | MIT |
+| [k3s](https://github.com/k3s-io/k3s) | The Kubernetes distribution k3d runs; enforces NetworkPolicy | Apache-2.0 |
+| Base images: distroless, python, node, golang, rust, postgres, busybox (tests) | Build and runtime images | Apache-2.0 / PSF / MIT / PostgreSQL / GPL-2.0 (busybox, test-only) |
+| [signal-hook](https://github.com/vorner/signal-hook) | Rust starter: SIGTERM handling | MIT OR Apache-2.0 |
+
+**Note on Docker.** Docker Engine and the docker CLI are open source (Apache-2.0) and free, and they are
+what CI runners use. **Docker Desktop is not free for every company:** its license requires a paid
+subscription for organizations above a size or revenue threshold. Nothing in the standard needs Docker
+Desktop. On a Mac or Windows laptop, use a free engine such as [Colima](https://github.com/abiosoft/colima)
+(MIT) or [Rancher Desktop](https://github.com/rancher-sandbox/rancher-desktop) (Apache-2.0); on Linux,
+Docker Engine itself. Check your company's policy if you already have Docker Desktop installed.
+
+Trivy runs as the pinned, checksum-verified CLI (`install-tools.sh`), not as a third-party CI action,
+for the same reason every other tool does: a pinned binary can't change under you.
 
 ## Update bots
 | Tool | Where | License |

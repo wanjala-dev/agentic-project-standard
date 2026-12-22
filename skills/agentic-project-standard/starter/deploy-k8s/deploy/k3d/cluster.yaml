@@ -1,0 +1,19 @@
+# Local Kubernetes: k3d runs k3s in Docker. Chosen over Docker Desktop's built-in Kubernetes because
+# k3s enforces NetworkPolicy (kube-router); Docker Desktop accepts policies and enforces nothing, so
+# a broken policy looks fine locally. Commands: scripts/k8s.sh up | deploy | forward | down.
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: __K8S_NAME__
+# Pinned by tag and digest. Keep the minor version in line with what production runs.
+image: rancher/k3s:v1.35.5-k3s1@sha256:2074403abe1bded11ef3dde09d457e13be8e0b64c218b1c4f8269b4565cfbc65
+servers: 1
+agents: 0          # single node: enough to test manifests, probes and policies
+options:
+  k3s:
+    extraArgs:
+      - arg: --disable=traefik   # no bundled ingress; reach the app with scripts/k8s.sh forward
+        nodeFilters: [server:*]
+  kubeconfig:
+    updateDefaultKubeconfig: true
+    switchCurrentContext: false  # never move your current kubectl context (it may point at prod)

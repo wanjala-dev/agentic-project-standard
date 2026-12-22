@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Install pinned, checksum-verified developer tools into ./.tools/bin (gitignored), then enable git hooks.
 #
-#   scripts/install-tools.sh                 common tools: gitleaks, osv-scanner, lefthook
-#   scripts/install-tools.sh cargo-deny      + extras for a stack (golangci-lint, govulncheck, cargo-deny,
-#                                              cargo-llvm-cov)
+#   scripts/install-tools.sh                 common tools: gitleaks, osv-scanner, trivy, lefthook
+#   scripts/install-tools.sh cargo-deny      + extras: golangci-lint, govulncheck (go); cargo-deny,
+#                                              cargo-llvm-cov (rust); kubectl, k3d (--deploy k8s)
 #
 # Every binary is checked against a SHA-256 pinned below; a mismatch aborts. Go tools are installed with
 # `go install module@version`, which the Go checksum database verifies.
 # All tools are open source and free for commercial use: gitleaks (MIT), osv-scanner (Apache-2.0),
-# lefthook (MIT), cargo-deny and cargo-llvm-cov (MIT/Apache-2.0), golangci-lint (GPL-3.0, run as a tool only), govulncheck (BSD-3).
+# trivy (Apache-2.0), lefthook (MIT), kubectl (Apache-2.0), k3d (MIT), cargo-deny and cargo-llvm-cov
+# (MIT/Apache-2.0), golangci-lint (GPL-3.0, run as a tool only), govulncheck (BSD-3).
 # To bump a version: change it here with the new checksums from the release's checksum file.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -21,6 +22,9 @@ CARGO_DENY=0.22.3
 CARGO_LLVM_COV=0.9.4
 GOLANGCI=v2.16.0
 GOVULNCHECK=v1.11.0
+TRIVY=0.77.0
+KUBECTL=v1.35.12
+K3D=v5.9.0
 
 os=$(uname -s); arch=$(uname -m)
 case "$os-$arch" in
@@ -117,6 +121,47 @@ install_cargo_llvm_cov() {
   mark cargo-llvm-cov "$CARGO_LLVM_COV"
 }
 
+install_trivy() {
+  have trivy "$TRIVY" && return
+  local f s
+  case $plat in
+    linux-amd64) f=Linux-64bit; s=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 ;;
+    linux-arm64) f=Linux-ARM64; s=fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595 ;;
+    darwin-arm64) f=macOS-ARM64; s=83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5 ;;
+    darwin-amd64) f=macOS-64bit; s=80418b41b3371b2013a28d438f6051e0d430ba6619a71efb4bcb423b367fdfd7 ;;
+  esac
+  local tgz; tgz=$(mktemp)
+  fetch "https://github.com/aquasecurity/trivy/releases/download/v$TRIVY/trivy_${TRIVY}_$f.tar.gz" "$s" "$tgz"
+  tar -xzf "$tgz" -C "$BIN" trivy && rm -f "$tgz" && chmod +x "$BIN/trivy"
+  mark trivy "$TRIVY"
+}
+
+install_kubectl() {
+  have kubectl "$KUBECTL" && return
+  local s
+  case $plat in
+    linux-amd64) s=8f92535a14b567adbda5b48f8192105ad42f53027d9b5f9edb869451809917e6 ;;
+    linux-arm64) s=5b00a68918f73c03b370264504ba5d378b39493d3267130b69f29cab0e019569 ;;
+    darwin-arm64) s=c280c3ea64814f06deba5c8ff4bb8e275d5ea0e58a31bf4c0225fc2e59ef23d1 ;;
+    darwin-amd64) s=b7df868e1fdc3decede81585420833708f79bc31b221c12eaafe30c8f80a9158 ;;
+  esac
+  fetch "https://dl.k8s.io/release/$KUBECTL/bin/${plat%-*}/${plat#*-}/kubectl" "$s" "$BIN/kubectl"
+  chmod +x "$BIN/kubectl"; mark kubectl "$KUBECTL"
+}
+
+install_k3d() {
+  have k3d "$K3D" && return
+  local s
+  case $plat in
+    linux-amd64) s=06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0 ;;
+    linux-arm64) s=03cde5cf23e6e8e67de5a039ecf26e5b85aca82fba3e5d13dadf904cd218a250 ;;
+    darwin-arm64) s=fe106541d5d0a3f18debcd4d432a16f8c0ce3e6ddc06f8fbb6f696a122313e00 ;;
+    darwin-amd64) s=b4aabc37534f95b9c764e7823f2df923f50d57600837aa60a06266cce47db732 ;;
+  esac
+  fetch "https://github.com/k3d-io/k3d/releases/download/$K3D/k3d-$plat" "$s" "$BIN/k3d"
+  chmod +x "$BIN/k3d"; mark k3d "$K3D"
+}
+
 install_go_tool() { # install_go_tool <name> <module@version-path> <version>
   have "$1" "$3" && return
   command -v go >/dev/null 2>&1 || { echo "install-tools: $1 needs Go on PATH" >&2; return 1; }
@@ -127,13 +172,17 @@ install_go_tool() { # install_go_tool <name> <module@version-path> <version>
 echo "Installing pinned tools into .tools/bin ($plat)"
 install_gitleaks
 install_osv
+install_trivy
 install_lefthook
+[ -d deploy/k8s ] && install_kubectl   # the gate's iac step renders the Kustomize overlays
 for extra in "$@"; do
   case "$extra" in
     cargo-deny) install_cargo_deny ;;
     cargo-llvm-cov) install_cargo_llvm_cov ;;
     golangci-lint) install_go_tool golangci-lint github.com/golangci/golangci-lint/v2/cmd/golangci-lint "$GOLANGCI" ;;
     govulncheck) install_go_tool govulncheck golang.org/x/vuln/cmd/govulncheck "$GOVULNCHECK" ;;
+    kubectl) install_kubectl ;;
+    k3d) install_k3d ;;
     *) echo "install-tools: unknown tool '$extra'" >&2; exit 1 ;;
   esac
 done
