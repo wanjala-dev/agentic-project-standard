@@ -1,6 +1,6 @@
 # Python Rules
 
-Stack defaults: Python 3.14+, uv (lockfile + `uv sync --locked`), ruff (lint + format),
+Stack defaults: Python pinned in `.python-version` (3.14), uv (lockfile + `uv sync --locked`), ruff (lint + format),
 pytest, pyright or mypy in strict mode.
 
 1. **Types everywhere.** Public functions and methods are fully annotated. Type checking runs in
