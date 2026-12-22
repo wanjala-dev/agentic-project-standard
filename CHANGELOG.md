@@ -5,6 +5,10 @@ warns when a project is behind. To upgrade a project: read the entries since its
 scaffold (it never overwrites) and merge the files it lists as skipped, then update the version stamp.
 
 ## 0.4.0
+- **Evaluation harness:** `evals/run.sh` runs the same tasks with and without the standard and grades
+  both identically. First results (Sonnet 5.5, 18 sessions): 9/9 with, 8/9 without, which is no
+  measurable difference on these tasks. See the README.
+- **Fix (Python):** one module's tests can now run on their own (`pythonpath` in the pytest config).
 - **Plugin:** installable as a Claude Code plugin from this repo's marketplace. The kit moved to
   `skills/agentic-project-standard/`; `scaffold.sh` and `doctor.sh` at the root are wrappers.
 - **`doctor.sh`:** conformance check with `--json`, for scaffolded and existing repos; reports version drift.

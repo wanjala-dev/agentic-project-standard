@@ -34,6 +34,7 @@ known-first-party = ["components", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "components"]
+pythonpath = ["."]  # so one module's tests can run on their own
 addopts = "-ra --strict-markers"
 xfail_strict = true
 markers = [
