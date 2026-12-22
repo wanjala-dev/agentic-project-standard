@@ -65,7 +65,7 @@ Then, in the new repo: `scripts/install-tools.sh && scripts/check.sh`.
 - **Parallel agents don't collide:** `scripts/wt.sh` gives each task a worktree and a claim on its paths.
 - **Independent review:** a reviewer subagent with fresh context (`/review`).
 - **Small always-on context:** a short `AGENTS.md`; stack rules load only for matching files.
-- **Measured:** see [Does it help?](#does-it-help) below.
+- **Not yet measured:** see [Does it help?](#does-it-help) below.
 
 Module boundaries and architecture tests are on by default. The fuller DDD material (glossary,
 context map) is opt-in with `--ddd`, or automatic for `--profile product`. House preferences
@@ -73,7 +73,9 @@ context map) is opt-in with `--ddd`, or automatic for `--profile product`. House
 
 ## Does it help?
 
-_Results of the with/without evaluation go here (see `evals/`)._
+Not measured yet. An evaluation that runs the same tasks with and without the standard, graded by
+identical checks, is being built. Until its results are published here, treat the benefits above as
+design intent backed by the self-test, not as a measured improvement in agent output.
 
 ## Changing the standard
 
