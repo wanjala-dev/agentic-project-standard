@@ -1,3 +1,9 @@
+---
+paths:
+  - "**/*.go"
+  - "go.mod"
+---
+
 # Go Rules
 
 Stack defaults: Go (current stable, pinned in `go.mod`), modules with a committed `go.sum`,

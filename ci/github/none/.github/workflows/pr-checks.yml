@@ -12,8 +12,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  checks:
-    name: Lint, architecture, tests
+  check:
+    name: Check
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -21,28 +21,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "0.14.0"
-
-      # --locked fails if uv.lock is out of date with pyproject.toml: no silent re-resolve.
-      - name: Install (locked)
-        run: uv sync --locked
-
-      - name: Lint
-        run: uv run ruff check --output-format=github .
-      - name: Format
-        run: uv run ruff format --check .
-
-      # Fastest and most explanatory: run before everything else.
-      - name: Architecture tests
-        run: uv run pytest tests/architecture -q -p no:randomly
-
-      - name: Unit tests
-        run: uv run pytest -m unit -q
-
-      - name: Integration tests
-        run: uv run pytest -m "not unit" -q --ignore=tests/architecture
+          fetch-depth: 0 # full history, so the secret scan covers every commit
+      # Pinned, checksum-verified tools (gitleaks, osv-scanner, …) into .tools/bin.
+      - name: Install tools
+        run: scripts/install-tools.sh
+      # One gate for git hooks, agents and CI: format, lint, types, architecture, tests + coverage, security.
+      - name: Check
+        run: scripts/check.sh
 
   workflow-security:
     name: Audit workflows (zizmor)

@@ -1,24 +1,36 @@
 #!/usr/bin/env bash
-# PreToolUse(Write|Edit|MultiEdit): refuse agent writes to secrets, keys and .git/ internals.
+# PreToolUse(Write|Edit|MultiEdit|NotebookEdit|Bash): refuse agent writes to secrets, keys and .git/,
+# including shell writes (>, >>, tee, cp, mv, sed -i, dd of=, install, truncate, ln).
+# Fails closed if the input can't be parsed. Verify:
 #   echo '{"tool_input":{"file_path":"/x/.env"}}' | .claude/hooks/block_sensitive_writes.sh
+#   echo '{"tool_input":{"command":"echo K=v >> .env"}}' | .claude/hooks/block_sensitive_writes.sh
 set -uo pipefail
-input=$(cat)
-file_path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty')
-[ -z "$file_path" ] && exit 0
-base=$(basename "$file_path")
+. "$(dirname "$0")/_lib.sh"
 
-block() {
-  echo "BLOCKED: $1" >&2
-  echo "If this is intentional, edit the file yourself or adjust .claude/hooks/block_sensitive_writes.sh." >&2
-  exit 2
+why="If this is intentional, do it yourself, or adjust .claude/hooks/block_sensitive_writes.sh."
+secret_re='(^|/)(\.env(\.[A-Za-z0-9_.-]+)?|[^/[:space:]]+\.(pem|key|p12|pfx|keystore)|id_(rsa|ed25519|ecdsa)[^/[:space:]]*|credentials\.json|\.npmrc|\.pypirc)$'
+example_re='(^|/)\.env\.(example|sample|template)$'
+
+is_secret_path() {
+  local p="$1"
+  printf '%s' "$p" | grep -Eq "$example_re" && return 1
+  printf '%s' "$p" | grep -Eq '(^|/)\.git/' && return 0
+  printf '%s' "$p" | grep -Eq "$secret_re"
 }
 
-case "$file_path" in
-  */.git/*|.git/*) block "writes into .git/ are not allowed ($file_path)." ;;
-esac
-case "$base" in
-  .env.example|.env.sample|.env.template) exit 0 ;;
-  .env|.env.*|*.pem|*.key|*.p12|*.pfx|id_rsa*|id_ed25519*|credentials.json|*.keystore|.npmrc|.pypirc)
-    block "$base looks like a secret or credential file." ;;
-esac
+file_path=$(json_field .tool_input.file_path)
+[ -z "$file_path" ] && file_path=$(json_field .tool_input.notebook_path)
+if [ -n "$file_path" ]; then
+  is_secret_path "$file_path" && block "$(basename "$file_path") is a secret, key or VCS-internal file." "$why"
+  exit 0
+fi
+
+cmd=$(json_field .tool_input.command)
+[ -z "$cmd" ] && exit 0
+norm=$(printf '%s' "$cmd" | tr -d "\"'")
+# Only commands that write: redirections or write-type programs.
+printf '%s' "$norm" | grep -Eq '(>|(^|[[:space:];&|])(tee|cp|mv|install|truncate|ln|dd)([[:space:]]|$)|sed[[:space:]]+(-[a-zA-Z]*i|--in-place)|of=)' || exit 0
+for tok in $(printf '%s' "$norm" | tr '<>|;&=' '      '); do
+  is_secret_path "$tok" && block "this shell command writes to $(basename "$tok") (a secret, key or VCS-internal file)." "$why"
+done
 exit 0

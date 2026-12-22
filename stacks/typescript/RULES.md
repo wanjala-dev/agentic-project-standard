@@ -1,3 +1,10 @@
+---
+paths:
+  - "**/*.{ts,tsx,mts,cts}"
+  - "package.json"
+  - "tsconfig.json"
+---
+
 # TypeScript Rules
 
 Stack defaults: Node (current LTS), TypeScript in its strictest practical mode, ESM, npm with a

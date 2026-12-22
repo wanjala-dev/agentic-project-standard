@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# Install pinned, checksum-verified developer tools into ./.tools/bin (gitignored), then enable git hooks.
+#
+#   scripts/install-tools.sh                 common tools: gitleaks, osv-scanner, lefthook
+#   scripts/install-tools.sh cargo-deny      + extras for a stack (golangci-lint, govulncheck, cargo-deny,
+#                                              cargo-llvm-cov)
+#
+# Every binary is checked against a SHA-256 pinned below; a mismatch aborts. Go tools are installed with
+# `go install module@version`, which the Go checksum database verifies.
+# All tools are open source and free for commercial use: gitleaks (MIT), osv-scanner (Apache-2.0),
+# lefthook (MIT), cargo-deny and cargo-llvm-cov (MIT/Apache-2.0), golangci-lint (GPL-3.0, run as a tool only), govulncheck (BSD-3).
+# To bump a version: change it here with the new checksums from the release's checksum file.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+BIN="$PWD/.tools/bin"; mkdir -p "$BIN"
+
+GITLEAKS=8.30.1
+OSV=2.8.1
+LEFTHOOK=2.3.3
+CARGO_DENY=0.22.3
+CARGO_LLVM_COV=0.9.4
+GOLANGCI=v2.16.0
+GOVULNCHECK=v1.11.0
+
+os=$(uname -s); arch=$(uname -m)
+case "$os-$arch" in
+  Linux-x86_64|Linux-amd64) plat=linux-amd64 ;;
+  Linux-aarch64|Linux-arm64) plat=linux-arm64 ;;
+  Darwin-arm64) plat=darwin-arm64 ;;
+  Darwin-x86_64) plat=darwin-amd64 ;;
+  *) echo "install-tools: unsupported platform $os-$arch" >&2; exit 1 ;;
+esac
+
+sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+
+# fetch <url> <sha256> <dest>
+fetch() {
+  local tmp; tmp=$(mktemp)
+  curl -fsSL --retry 3 -o "$tmp" "$1"
+  local got; got=$(sha256 "$tmp")
+  if [ "$got" != "$2" ]; then rm -f "$tmp"; echo "install-tools: CHECKSUM MISMATCH for $1 (expected $2, got $got)" >&2; exit 1; fi
+  mv "$tmp" "$3"
+}
+
+have() { [ -x "$BIN/$1" ] && [ -f "$BIN/.$1-$2" ]; }
+mark() { rm -f "$BIN/.$1-"*; touch "$BIN/.$1-$2"; echo "  installed $1 $2"; }
+
+install_gitleaks() {
+  have gitleaks "$GITLEAKS" && return
+  local f s
+  case $plat in
+    linux-amd64) f=linux_x64; s=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb ;;
+    linux-arm64) f=linux_arm64; s=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080 ;;
+    darwin-arm64) f=darwin_arm64; s=b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5 ;;
+    darwin-amd64) f=darwin_x64; s=dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709 ;;
+  esac
+  local tgz; tgz=$(mktemp)
+  fetch "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS/gitleaks_${GITLEAKS}_$f.tar.gz" "$s" "$tgz"
+  tar -xzf "$tgz" -C "$BIN" gitleaks && rm -f "$tgz" && chmod +x "$BIN/gitleaks"
+  mark gitleaks "$GITLEAKS"
+}
+
+install_osv() {
+  have osv-scanner "$OSV" && return
+  local f s
+  case $plat in
+    linux-amd64) f=linux_amd64; s=57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f ;;
+    linux-arm64) f=linux_arm64; s=883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc ;;
+    darwin-arm64) f=darwin_arm64; s=93c32a5854767fe0d99a5065ee082d9d9f62a20499b3dae2d0d7d21e62d84fe5 ;;
+    darwin-amd64) f=darwin_amd64; s=a4c9f489224ef5e0696fb7bb4d85bacdf24b668107af0c072f91298d68662c45 ;;
+  esac
+  fetch "https://github.com/google/osv-scanner/releases/download/v$OSV/osv-scanner_$f" "$s" "$BIN/osv-scanner"
+  chmod +x "$BIN/osv-scanner"; mark osv-scanner "$OSV"
+}
+
+install_lefthook() {
+  have lefthook "$LEFTHOOK" && return
+  local f s
+  case $plat in
+    linux-amd64) f=Linux_x86_64; s=4c3fe083094aac832cd739a7bc66db729d176c4094b5a6440de122634504d7d7 ;;
+    linux-arm64) f=Linux_arm64; s=88f74d941442643f64d47ae88b0d7ab9bd33b96d2ebf561996cb4f2fe03b2956 ;;
+    darwin-arm64) f=MacOS_arm64; s=4ad2e85a039f06d1d8436625575bc9e9b90ed67f527e11e0d7564e50b6579576 ;;
+    darwin-amd64) f=MacOS_x86_64; s=c8f2a02abc29db4c7294d79e5753ba8863dca6cc9ee6a66756e1c219fcf87aae ;;
+  esac
+  fetch "https://github.com/evilmartians/lefthook/releases/download/v$LEFTHOOK/lefthook_${LEFTHOOK}_$f" "$s" "$BIN/lefthook"
+  chmod +x "$BIN/lefthook"; mark lefthook "$LEFTHOOK"
+}
+
+install_cargo_deny() {
+  have cargo-deny "$CARGO_DENY" && return
+  local t s
+  case $plat in
+    linux-amd64) t=x86_64-unknown-linux-musl; s=f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c ;;
+    linux-arm64) t=aarch64-unknown-linux-musl; s=7058ed596d0c395c793f8b9da2a5f9c1701bcf80988bead0e3774b30fc15b68d ;;
+    darwin-arm64) t=aarch64-apple-darwin; s=be9bf38764d7b87998a27cd1897e507161bd6ac18fca12609cb292b6853ba4c9 ;;
+    *) echo "install-tools: no pinned cargo-deny build for $plat; install with: cargo install --locked cargo-deny@$CARGO_DENY" >&2; return 1 ;;
+  esac
+  local tgz dir; tgz=$(mktemp); dir=$(mktemp -d)
+  fetch "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY/cargo-deny-$CARGO_DENY-$t.tar.gz" "$s" "$tgz"
+  tar -xzf "$tgz" -C "$dir" && mv "$dir/cargo-deny-$CARGO_DENY-$t/cargo-deny" "$BIN/cargo-deny" && rm -rf "$tgz" "$dir"
+  chmod +x "$BIN/cargo-deny"; mark cargo-deny "$CARGO_DENY"
+}
+
+install_cargo_llvm_cov() {
+  have cargo-llvm-cov "$CARGO_LLVM_COV" && return
+  local t s
+  case $plat in
+    linux-amd64) t=x86_64-unknown-linux-musl; s=bbb821cd0a04d712d80a667724b86139373fdf534e51cdbf158ece6d90613267 ;;
+    linux-arm64) t=aarch64-unknown-linux-musl; s=b167ba9b715c7d250583b39e7f5c69ede91e68eafe0d40d2b447b13bb4278505 ;;
+    darwin-arm64) t=aarch64-apple-darwin; s=9e913b05b0c9760dd1149be824af3f57aa2f5123d546f6a15f200bd24f48ae21 ;;
+    darwin-amd64) t=x86_64-apple-darwin; s=00bd9128d1212c7643f7a9251313999f38d4ffa0dc1de309b8a83e92b7c54683 ;;
+  esac
+  local tgz; tgz=$(mktemp)
+  fetch "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v$CARGO_LLVM_COV/cargo-llvm-cov-$t.tar.gz" "$s" "$tgz"
+  tar -xzf "$tgz" -C "$BIN" cargo-llvm-cov && rm -f "$tgz" && chmod +x "$BIN/cargo-llvm-cov"
+  command -v rustup >/dev/null 2>&1 && rustup component add llvm-tools-preview >/dev/null 2>&1 || true
+  mark cargo-llvm-cov "$CARGO_LLVM_COV"
+}
+
+install_go_tool() { # install_go_tool <name> <module@version-path> <version>
+  have "$1" "$3" && return
+  command -v go >/dev/null 2>&1 || { echo "install-tools: $1 needs Go on PATH" >&2; return 1; }
+  GOBIN="$BIN" go install "$2@$3"
+  mark "$1" "$3"
+}
+
+echo "Installing pinned tools into .tools/bin ($plat)"
+install_gitleaks
+install_osv
+install_lefthook
+for extra in "$@"; do
+  case "$extra" in
+    cargo-deny) install_cargo_deny ;;
+    cargo-llvm-cov) install_cargo_llvm_cov ;;
+    golangci-lint) install_go_tool golangci-lint github.com/golangci/golangci-lint/v2/cmd/golangci-lint "$GOLANGCI" ;;
+    govulncheck) install_go_tool govulncheck golang.org/x/vuln/cmd/govulncheck "$GOVULNCHECK" ;;
+    *) echo "install-tools: unknown tool '$extra'" >&2; exit 1 ;;
+  esac
+done
+
+# Git hooks for humans (agents use .claude/hooks). Skipped in CI.
+if [ -z "${CI:-}" ] && [ -d .git ] && [ -f lefthook.yml ]; then
+  "$BIN/lefthook" install >/dev/null && echo "  git hooks enabled (lefthook)"
+fi

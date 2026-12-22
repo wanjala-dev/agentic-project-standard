@@ -1,0 +1,11 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "docker:pinDigests", "helpers:pinGitHubActionDigests"],
+  "minimumReleaseAge": "7 days",
+  "osvVulnerabilityAlerts": true,
+  "lockFileMaintenance": { "enabled": true, "schedule": ["before 6am on monday"] },
+  "packageRules": [
+    { "matchDepTypes": ["devDependencies", "dev", "dev-dependencies"], "groupName": "dev tools" },
+    { "matchManagers": ["gitlabci", "buildkite", "dockerfile"], "groupName": "CI images" }
+  ]
+}

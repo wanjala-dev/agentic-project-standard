@@ -10,6 +10,7 @@ Statically scans for task decorators (`@shared_task(...)`, `@app.task(...)`, `@<
 import ast
 import fnmatch
 import re
+from collections.abc import Iterator, Mapping
 
 from components.shared_platform import celery_config
 from tests.architecture._imports import CONTEXTS_DIR, ROOT, fmt, rel
@@ -26,14 +27,14 @@ def _is_task_decorator(dec: ast.expr) -> ast.Call | None:
     return None
 
 
-def find_tasks(source: str):
+def find_tasks(source: str) -> Iterator[tuple[int, str, dict[str, object]]]:
     """Yield (lineno, func_name, kwargs) for every task-decorated function."""
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             for dec in node.decorator_list:
                 call = _is_task_decorator(dec)
                 if call is not None:
-                    kwargs = {
+                    kwargs: dict[str, object] = {
                         k.arg: (k.value.value if isinstance(k.value, ast.Constant) else ...)
                         for k in call.keywords
                         if k.arg
@@ -41,7 +42,7 @@ def find_tasks(source: str):
                     yield node.lineno, node.name, kwargs
 
 
-def problems_in(source: str, context: str, label: str, routes: dict) -> list[str]:
+def problems_in(source: str, context: str, label: str, routes: Mapping[str, object]) -> list[str]:
     out = []
     for line, fn, kw in find_tasks(source):
         where = f"{label}:{line} {fn}"

@@ -1,43 +1,35 @@
 # AGENTS.md — <project name>
 
-Instructions for any coding agent working in this repo (Codex, Cursor, Copilot, Claude Code, …).
-Keep it under ~150 lines: universal rules only. Put enforcement in hooks/CI, not prose. **Describe what exists, not what's planned.** Label
-roadmap items as roadmap. A stale claim here gets repeated back as fact.
+Instructions for any coding agent in this repo (Claude Code, Codex, Cursor, Copilot, Gemini…).
+Keep it short and specific to this repo: **describe what exists, not what's planned**. Anything that
+must never happen belongs in a hook or CI check, not here.
 
 ## What this is
 <One paragraph: what the system does today, who uses it, and what's live vs. behind flags.>
 
 ## Stack
 <Language + framework + versions, database, queue, frontend, infra target. Link the stack ADR.>
+- Profile: <prototype | service | product>.
+
+## Commands
+```bash
+scripts/install-tools.sh     # once: pinned tools + git hooks
+scripts/check.sh             # THE gate: format, lint, types, architecture, tests + coverage, security
+scripts/check.sh format lint # just those steps (scripts/check.sh --list shows all)
+<one command to run it locally>
+```
+A change is not done until `scripts/check.sh` passes.
 
 ## Architecture
-Modular monolith; modules are DDD bounded contexts with a small public API
-(`<ctx>/application/{service,commands,queries,events}`); inside, Explicit Architecture to the
-depth each module needs.
-- Full rules: `docs/architecture/architecture.md`. Context map: `docs/architecture/context-map.md`.
-  Glossary (ubiquitous language): `docs/domain/glossary.md`.
-- Profile: <prototype | service | product>.
-- Modules today: <name — core/supporting/generic — one line each>.
-- Architecture tests: `tests/architecture/`. Keep them green; never baseline a real violation.
-
-## Running locally
-```bash
-<one command to bring it up>
-<health check>
-```
-
-## Testing
-```bash
-<lint + format check>
-<architecture tests>
-<unit tests>
-<integration tests>
-```
-The suite cannot reach live paid services (fake creds + refusing clients).
+Modules with hard boundaries: each module owns its data and exposes a small public API; other
+modules use only that API. Architecture tests enforce this. Keep them green and never baseline a
+real violation. Summary and links: `docs/architecture/README.md`.
+- Modules today: <name — one line each>.
+- Bounded contexts, glossary and context map: `docs/domain/glossary.md`, `docs/architecture/context-map.md`. <!--ddd-->
+- Stack rules load from `.claude/rules/` when you touch matching files; read the one for your language before editing.
 
 ## Invariants
-What must stay true no matter what changes. Each one names the test, load scenario or monitor that
-would catch a violation (`docs/architecture/operations.md` §1).
+What must stay true no matter what changes, each with the test or monitor that would catch a violation.
 - <e.g. Once a write is acknowledged it is never lost — tests/integration/test_durability.py>
 
 ## Hard-to-undo changes: stop and ask first
@@ -49,17 +41,14 @@ Before any of these, present 2–3 options with a recommendation and wait for ap
 - Infrastructure that costs money or is shared
 
 ## Hard rules
-Read `.claude/rules/` (short, always-on rules) and `docs/architecture/architecture.md` before structural changes. In short:
-- No shortcuts: the robust fix, solved once.
-- Verify, don't guess. Research before choosing.
-- Reuse before building; improve, don't replicate.
-- Pin every version: committed lockfile, action SHAs, image digests; never `:latest`.
-- Work in a worktree on a `feat/`/`fix/` branch; PR to `main`; never push to `main`.
-- No secrets in git. No AI attribution in commits.
-- Docs go in `docs/`; ADRs in `docs/adr/`.
-
-## Directory layout
-<Top-level folders and what lives in each.>
+- Verify, don't guess: run it before you claim it works.
+- The robust fix, solved once; no workaround that hides a cause.
+- Reuse before building: search for an existing implementation first.
+- Pin every version (lockfile, action SHAs, image tags/digests); never `:latest`.
+- Work on a `feat/`/`fix/` branch in a worktree; PR to `main`; never push to `main`.
+- No secrets in git.
+- __AI_ATTRIBUTION__
+- Docs go in `docs/`; decisions in `docs/adr/`.
 
 ## Gotchas
 <Traps that have actually bitten this repo, each with the fix. Add them as they happen.>

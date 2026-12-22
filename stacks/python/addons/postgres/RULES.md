@@ -1,3 +1,11 @@
+---
+paths:
+  - "**/*.sql"
+  - "**/migrations/**"
+  - "**/infrastructure/**"
+  - "**/repositories/**"
+---
+
 # PostgreSQL Rules (add-on)
 
 Applies to any stack using Postgres. Driver for Python: `psycopg` 3.

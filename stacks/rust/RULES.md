@@ -1,3 +1,9 @@
+---
+paths:
+  - "**/*.rs"
+  - "**/Cargo.toml"
+---
+
 # Rust Rules
 
 Stack defaults: toolchain pinned in `rust-toolchain.toml`, edition 2024, a Cargo workspace with a

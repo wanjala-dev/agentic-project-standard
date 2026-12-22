@@ -12,8 +12,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  checks:
-    name: Format, lint, architecture, tests
+  check:
+    name: Check
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -21,28 +21,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # rustup (preinstalled on the runner) installs the toolchain pinned in rust-toolchain.toml.
-      - name: Toolchain
-        run: rustup show active-toolchain
-      - name: Format
-        run: cargo fmt --all --check
-      - name: Lint
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Architecture tests
-        run: cargo test -p architecture --locked
-      - name: Tests
-        run: cargo test --workspace --locked
-
-  supply-chain:
-    name: Advisories, licenses, sources (cargo-deny)
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          fetch-depth: 0 # full history, so the secret scan covers every commit
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          persist-credentials: false
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+          node-version: "26.15.1"
+      # Pinned, checksum-verified tools (gitleaks, osv-scanner, …) into .tools/bin.
+      - name: Install tools
+        run: scripts/install-tools.sh
+      # One gate for git hooks, agents and CI: format, lint, types, architecture, tests + coverage, security.
+      - name: Check
+        run: scripts/check.sh
 
   workflow-security:
     name: Audit workflows (zizmor)

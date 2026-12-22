@@ -8,7 +8,9 @@ dependencies = []
 # Ranges here; EXACT versions live in the committed uv.lock (CI installs with `uv sync --locked`).
 # Change deps with `uv add` / `uv lock --upgrade-package <name>` and commit the lock with the reason.
 dev = [
+    "mypy>=2.5,<3",
     "pytest>=9.2,<10",
+    "pytest-cov>=7.1,<8",
     "pytest-socket>=0.8.1,<0.9",
     "ruff>=0.17.8,<0.18",
 ]
@@ -19,7 +21,7 @@ target-version = "py314"
 extend-exclude = ["*/migrations/*"]
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "C4", "UP", "SIM", "RUF", "BLE"]  # BLE: no blind `except Exception`
+select = ["E", "W", "F", "I", "B", "C4", "UP", "SIM", "RUF", "BLE", "S"]  # BLE: no blind except; S: security (bandit rules)
 ignore = ["E501"]
 
 [tool.ruff.lint.isort]
@@ -27,6 +29,8 @@ known-first-party = ["components", "tests"]
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
+"tests/**" = ["S101"]  # assert is how pytest works
+"**/tests/**" = ["S101"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "components"]
@@ -36,3 +40,23 @@ markers = [
     "unit: pure logic; no DB, no network, no framework (auto-applied under tests/unit/)",
     "integration: real DB / full stack",
 ]
+
+[tool.mypy]
+strict = true
+files = ["components", "tests"]
+warn_unreachable = true
+
+[[tool.mypy.overrides]]
+module = ["tests.*", "components.*.tests.*"]
+# Tests stay strict on types they use, without demanding annotations on every test function.
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+
+[tool.coverage.run]
+source = ["components"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = true
