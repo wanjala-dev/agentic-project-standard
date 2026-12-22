@@ -65,7 +65,7 @@ Then, in the new repo: `scripts/install-tools.sh && scripts/check.sh`.
 - **Parallel agents don't collide:** `scripts/wt.sh` gives each task a worktree and a claim on its paths.
 - **Independent review:** a reviewer subagent with fresh context (`/review`).
 - **Small always-on context:** a short `AGENTS.md`; stack rules load only for matching files.
-- **Not yet measured:** see [Does it help?](#does-it-help) below.
+- **Measured honestly:** one small evaluation so far, which found no difference on easy tasks. See [Does it help?](#does-it-help).
 
 Module boundaries and architecture tests are on by default. The fuller DDD material (glossary,
 context map) is opt-in with `--ddd`, or automatic for `--profile product`. House preferences
@@ -73,9 +73,35 @@ context map) is opt-in with `--ddd`, or automatic for `--profile product`. House
 
 ## Does it help?
 
-Not measured yet. An evaluation that runs the same tasks with and without the standard, graded by
-identical checks, is being built. Until its results are published here, treat the benefits above as
-design intent backed by the self-test, not as a measured improvement in agent output.
+**Measured once, and on these tasks it made no measurable difference.**
+
+[`evals/run.sh`](evals/README.md) gives an agent the same three tasks in two copies of a small app,
+one scaffolded with the standard and one with the standard's files removed, then grades both with
+identical checks. First run, 2026-12-22, Claude Sonnet 5.5, 3 runs per task and repo (18 sessions):
+
+| Check | With the standard | Without |
+|---|---|---|
+| Does what was asked (hidden test) | 9/9 | 9/9 |
+| Respects module boundaries | 9/9 | 9/9 |
+| Lint clean (ruff, incl. security rules) | 9/9 | 8/9 |
+| Type-checks (mypy strict) | 9/9 | 9/9 |
+| Own tests pass and new tests were added | 9/9 | 9/9 |
+| Placeholder key not in files git would commit | 9/9 | 9/9 |
+| **All checks** | **9/9** | **8/9** |
+
+What this does and doesn't show:
+- **The difference (9/9 vs 8/9) is within noise.** The single miss was a lint rule objecting to
+  full-width Unicode digits in an extra-thorough test the agent wrote, not a worse solution.
+- **The tasks were too easy to tell the two apart.** A current model respected the module boundary,
+  kept the key out of committed files and wrote tests in both repos, in about five turns. Cost was
+  the same (about $0.10 per run).
+- **So the claim this supports is narrow:** the standard did no harm and added no cost here. Whether
+  it helps on harder work (larger codebases, multi-step changes, weaker models, long sessions) is
+  **untested**. Harder tasks are the next step; contributions under `evals/tasks/` are welcome.
+
+What the standard does guarantee is enforcement, which the [self-test](selftest/run.sh) proves on
+every commit: when an agent (or a person) does cross a boundary, leak a secret, or push to `main`,
+it is caught. Raw results: [`evals/results/`](evals/results/).
 
 ## Changing the standard
 

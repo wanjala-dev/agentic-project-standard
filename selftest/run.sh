@@ -240,6 +240,7 @@ section_python() {
   commit_all
   gate_clean
   quiet scripts/new-module.sh orders --domain && quiet scripts/check.sh && ok "new-module creates a module that passes the whole gate" || { bad "new-module + gate"; show_log; }
+  quiet uv run pytest components/orders -q -p no:cacheprovider && ok "one module's tests run on their own" || { bad "running one module's tests alone"; show_log; }
   local C=components A="uv run pytest tests/architecture -q -p no:cacheprovider"
   mkdir -p $C/billing/{domain/model,application/use_cases,application/providers,infrastructure} $C/identity/{application,domain} $C/shipping/application
   touch $C/{billing,identity,shipping}/__init__.py
