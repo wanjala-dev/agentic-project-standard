@@ -140,6 +140,31 @@ section_core() {
   for cfg in .codex/hooks.json .cursor/hooks.json .github/hooks/agent-guards.json .gemini/settings.json; do
     jq -e . "$cfg" >/dev/null 2>&1 && grep -q 'block_push_to_main.sh' "$cfg" && grep -q 'block_sensitive_writes.sh' "$cfg" || { okc=false; bad "agent config $cfg"; }
   done; $okc && ok "hook configs for codex, cursor, copilot and gemini are valid JSON and call both guards"
+  # Run each config's command string exactly as written (not the script directly), from the project
+  # root, with that tool's environment and payload shape. A wrong path in a config fails here.
+  wired() { # wired <label> <jq filter listing the commands> <config> <env assignment> <blocked payload> <allowed payload>
+    local label="$1" filter="$2" cfg="$3" envv="$4" blocked="$5" allowed="$6" n=0 c rc
+    while IFS= read -r c; do
+      n=$((n + 1))
+      case "$c" in *block_push_to_main*)
+        rc=$(printf '%s' "$blocked" | env "$envv" sh -c "$c" >/dev/null 2>&1; echo $?); [ "$rc" = 2 ] || { bad "$label: '$c' did not block a push to main (exit $rc)"; return; }
+        rc=$(printf '%s' "$allowed" | env "$envv" sh -c "$c" >/dev/null 2>&1; echo $?); [ "$rc" = 0 ] || { bad "$label: '$c' blocked a feature push (exit $rc)"; return; } ;;
+      *block_sensitive_writes*)
+        rc=$(printf '%s' "$blocked" | env "$envv" sh -c "$c" >/dev/null 2>&1; echo $?); [ "$rc" = 0 ] || [ "$rc" = 2 ] || { bad "$label: '$c' did not run (exit $rc)"; return; } ;;
+      esac
+    done < <(jq -r "$filter" "$cfg")
+    [ "$n" -ge 2 ] && ok "$label: the configured commands run as written and block a push to main" || bad "$label: expected 2 commands in $cfg, found $n"
+  }
+  wired "codex config"   '.hooks.PreToolUse[].hooks[].command' .codex/hooks.json "X=1" \
+    "$(jq -n --arg d "$p" '{tool_name:"Bash",tool_input:{command:"git push origin main"},cwd:$d}')" "$(jq -n --arg d "$p" '{tool_name:"Bash",tool_input:{command:"git push origin feat/x"},cwd:$d}')"
+  wired "cursor config"  '.hooks.preToolUse[].command' .cursor/hooks.json "X=1" \
+    "$(jq -n --arg d "$p" '{tool_name:"Shell",tool_input:{command:"git push origin main"},workspace_roots:[$d]}')" "$(jq -n --arg d "$p" '{tool_name:"Shell",tool_input:{command:"git push origin feat/x"},workspace_roots:[$d]}')"
+  wired "copilot config" '.hooks.preToolUse[].bash' .github/hooks/agent-guards.json "X=1" \
+    "$(jq -n --arg d "$p" '{toolName:"bash",toolArgs:{command:"git push origin main"},cwd:$d}')" "$(jq -n --arg d "$p" '{toolName:"bash",toolArgs:{command:"git push origin feat/x"},cwd:$d}')"
+  wired "gemini config"  '.hooks.BeforeTool[].hooks[].command' .gemini/settings.json "GEMINI_PROJECT_DIR=$p" \
+    "$(jq -n --arg d "$p" '{tool_name:"run_shell_command",tool_input:{command:"git push origin main"},cwd:$d}')" "$(jq -n --arg d "$p" '{tool_name:"run_shell_command",tool_input:{command:"git push origin feat/x"},cwd:$d}')"
+  wired "claude config"  '.hooks.PreToolUse[].hooks[].command' .claude/settings.json "CLAUDE_PROJECT_DIR=$p" \
+    "$(jq -n --arg d "$p" '{tool_name:"Bash",tool_input:{command:"git push origin main"},cwd:$d}')" "$(jq -n --arg d "$p" '{tool_name:"Bash",tool_input:{command:"git push origin feat/x"},cwd:$d}')"
   [ -f .claude/agents/reviewer.md ] && [ -f .claude/commands/review.md ] && [ -f .claude/commands/new-module.md ] && ok "reviewer subagent and /review, /new-module commands are present"
   scaffold --lang none --agents claude,codex "$tmp/core/agents" && [ -d "$tmp/core/agents/.codex" ] && [ ! -e "$tmp/core/agents/.cursor" ] && [ ! -e "$tmp/core/agents/.gemini" ] && ok "--agents limits which agent configs are written"
 
