@@ -1,0 +1,38 @@
+[project]
+name = "__PROJECT_NAME__"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = []
+
+[dependency-groups]
+# Ranges here; EXACT versions live in the committed uv.lock (CI installs with `uv sync --locked`).
+# Change deps with `uv add` / `uv lock --upgrade-package <name>` and commit the lock with the reason.
+dev = [
+    "pytest>=9.2,<10",
+    "pytest-socket>=0.8.1,<0.9",
+    "ruff>=0.17.8,<0.18",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+extend-exclude = ["*/migrations/*"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "C4", "UP", "SIM", "RUF", "BLE"]  # BLE: no blind `except Exception`
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["components"]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "components"]
+addopts = "-ra --strict-markers"
+xfail_strict = true
+markers = [
+    "unit: pure logic; no DB, no network, no framework (auto-applied under tests/unit/)",
+    "integration: real DB / full stack",
+]
