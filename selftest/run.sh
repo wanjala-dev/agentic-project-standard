@@ -14,6 +14,7 @@ fails=0; skips=0
 ok()   { printf '  ok    %s\n' "$1"; }
 bad()  { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 skip() { printf '  SKIP  %s\n' "$1"; skips=$((skips + 1)); }
+info() { printf '  info  %s\n' "$1"; }
 expect_exit() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected exit $2, got $3)"; fi; }
 quiet() { "$@" >"$tmp/last.log" 2>&1; }
 show_log() { sed 's/^/        /' "$tmp/last.log" | tail -25; }
@@ -100,6 +101,7 @@ section_python() {
   echo "== python (+ django, celery, postgres add-ons)"
   command -v uv >/dev/null 2>&1 || { skip "python (uv not installed)"; return; }
   local p="$tmp/py"; scaffold --lang python --addons django,celery,postgres --name demo "$p"; cd "$p" || return
+  info "$(uv --version), $(uv run python --version 2>/dev/null)"
   quiet uv lock && quiet uv sync --locked && ok "uv lock + sync --locked" || { bad "uv lock/sync"; show_log; }
   quiet uv run pytest -q -p no:cacheprovider && ok "pytest (clean)" || { bad "pytest (clean)"; show_log; }
   quiet uv run ruff check . && ok "ruff check" || { bad "ruff check"; show_log; }
@@ -134,6 +136,7 @@ section_typescript() {
   echo "== typescript"
   command -v npm >/dev/null 2>&1 || { skip "typescript (node/npm not installed)"; return; }
   local p="$tmp/ts"; scaffold --lang typescript --name demo "$p"; cd "$p" || return
+  info "node $(node --version), npm $(npm --version)"
   quiet npm install --ignore-scripts --no-audit --no-fund && ok "npm install" || { bad "npm install"; show_log; return; }
   for s in format lint typecheck test:arch depcruise test; do
     quiet npm run -s "$s" && ok "npm run $s (clean)" || { bad "npm run $s (clean)"; show_log; }
@@ -164,6 +167,7 @@ section_go() {
     skip "go ($(go env GOVERSION 2>/dev/null) can't fetch the pinned toolchain; needs Go >= 1.21)"; return
   fi
   local p="$tmp/go"; scaffold --lang go --name demo --module example.com/demo "$p"; cd "$p" || return
+  info "$(go version)"
   [ -z "$(gofmt -l .)" ] && ok "gofmt (clean)" || bad "gofmt (clean)"
   quiet go mod tidy -diff && ok "go mod tidy" || { bad "go mod tidy"; show_log; }
   quiet go vet ./... && ok "go vet (clean)" || { bad "go vet"; show_log; }
@@ -191,6 +195,7 @@ section_rust() {
   command -v cargo >/dev/null 2>&1 || { skip "rust (cargo not installed)"; return; }
   local p="$tmp/rs"; scaffold --lang rust --name demo "$p"; cd "$p" || return
   export CARGO_TARGET_DIR="$tmp/rs-target"
+  info "$(rustc --version) / $(cargo clippy --version 2>/dev/null)"
   quiet cargo fmt --all --check && ok "cargo fmt (clean)" || { bad "cargo fmt"; show_log; }
   quiet cargo clippy --workspace --all-targets --locked -- -D warnings && ok "clippy -D warnings (clean)" || { bad "clippy"; show_log; }
   quiet cargo test --workspace --locked && ok "cargo test (clean)" || { bad "cargo test (clean)"; show_log; }
