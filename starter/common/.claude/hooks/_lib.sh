@@ -52,3 +52,41 @@ block() {
   [ -n "${2:-}" ] && echo "$2" >&2
   exit 2
 }
+
+# hook_get command|file|cwd|tool: read a field in whichever shape the calling agent uses.
+#   Claude Code, Codex, Cursor, Gemini: .tool_input.{command,file_path}, .cwd, .tool_name
+#   Copilot (camelCase events):         .toolArgs (object or JSON string), .cwd, .toolName
+#   Cursor beforeShellExecution:        .command, .cwd
+hook_get() {
+  local jq_args='(.toolArgs | if type == "string" then (fromjson? // {}) elif type == "object" then . else {} end) as $a | '
+  local expr
+  case "$1" in
+    command) expr='.tool_input.command // $a.command // .command // empty' ;;
+    file)    expr='.tool_input.file_path // .tool_input.notebook_path // .tool_input.path // $a.file_path // $a.path // .file_path // empty' ;;
+    cwd)     expr='.cwd // (.workspace_roots // [])[0] // empty' ;;
+    tool)    expr='.tool_name // .toolName // empty' ;;
+    *) return 1 ;;
+  esac
+  if [ "$_parser" = jq ]; then
+    printf '%s' "$hook_input" | jq -r "$jq_args($expr) | if type == \"string\" then . else empty end" 2>/dev/null
+  elif [ "$_parser" = python3 ]; then
+    printf '%s' "$hook_input" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+a = d.get("toolArgs")
+if isinstance(a, str):
+    try: a = json.loads(a)
+    except ValueError: a = {}
+if not isinstance(a, dict): a = {}
+ti = d.get("tool_input") if isinstance(d.get("tool_input"), dict) else {}
+roots = d.get("workspace_roots") or []
+want = {
+  "command": [ti.get("command"), a.get("command"), d.get("command")],
+  "file": [ti.get("file_path"), ti.get("notebook_path"), ti.get("path"), a.get("file_path"), a.get("path"), d.get("file_path")],
+  "cwd": [d.get("cwd"), roots[0] if roots else None],
+  "tool": [d.get("tool_name"), d.get("toolName")],
+}[sys.argv[1]]
+print(next((v for v in want if isinstance(v, str) and v), ""))
+' "$1" 2>/dev/null
+  fi
+}

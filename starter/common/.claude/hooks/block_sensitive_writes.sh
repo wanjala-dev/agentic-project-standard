@@ -18,15 +18,23 @@ is_secret_path() {
   printf '%s' "$p" | grep -Eq "$secret_re"
 }
 
-file_path=$(json_field .tool_input.file_path)
-[ -z "$file_path" ] && file_path=$(json_field .tool_input.notebook_path)
+file_path=$(hook_get file)
 if [ -n "$file_path" ]; then
   is_secret_path "$file_path" && block "$(basename "$file_path") is a secret, key or VCS-internal file." "$why"
   exit 0
 fi
 
-cmd=$(json_field .tool_input.command)
+cmd=$(hook_get command)
 [ -z "$cmd" ] && exit 0
+
+# Codex sends file edits as a patch in the command field: check every file the patch touches.
+if [ "$(hook_get tool)" = "apply_patch" ] || printf '%s' "$cmd" | grep -q '^\*\*\* Begin Patch'; then
+  while IFS= read -r path; do
+    is_secret_path "$path" && block "this patch writes to $(basename "$path") (a secret, key or VCS-internal file)." "$why"
+  done < <(printf '%s\n' "$cmd" | sed -nE 's/^\*\*\* (Add File|Update File|Delete File|Move to): (.*)$/\2/p')
+  exit 0
+fi
+
 norm=$(printf '%s' "$cmd" | tr -d "\"'")
 # Only commands that write: redirections or write-type programs.
 printf '%s' "$norm" | grep -Eq '(>|(^|[[:space:];&|])(tee|cp|mv|install|truncate|ln|dd)([[:space:]]|$)|sed[[:space:]]+(-[a-zA-Z]*i|--in-place)|of=)' || exit 0

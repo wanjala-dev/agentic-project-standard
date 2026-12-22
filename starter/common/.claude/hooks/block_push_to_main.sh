@@ -7,8 +7,8 @@
 set -uo pipefail
 . "$(dirname "$0")/_lib.sh"
 
-cmd=$(json_field .tool_input.command)
-cwd=$(json_field .cwd)
+cmd=$(hook_get command)
+cwd=$(hook_get cwd)
 [ -z "$cmd" ] && exit 0
 
 # Normalise: drop quotes and backslashes so 'main' / "main" / ma\in look like main.

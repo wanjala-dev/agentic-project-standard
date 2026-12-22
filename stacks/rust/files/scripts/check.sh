@@ -12,14 +12,16 @@ step_test() {
   local modules=() c
   for c in crates/*/; do
     c=$(basename "$c")
-    case "$c" in app|architecture|shared_kernel|shared_platform) ;; *) modules+=(-p "$c") ;; esac
+    case "$c" in app|architecture|shared_kernel|shared_platform) continue ;; esac
+    # A crate with no functions yet has nothing to measure (and llvm-cov errors on it).
+    grep -rqE '^[[:space:]]*(pub(\([a-z]+\))? )?(const )?(async )?fn ' "crates/$c/src" 2>/dev/null && modules+=(-p "$c")
   done
   if [ "${#modules[@]}" -gt 0 ] && cargo llvm-cov --version >/dev/null 2>&1; then
     cargo test --workspace --locked -q || return 1
     cargo llvm-cov --locked "${modules[@]}" --fail-under-lines "$COVERAGE_FLOOR" --ignore-filename-regex '(^|/)(tests|benches)/'
   else
     cargo test --workspace --locked || return 1
-    [ "${#modules[@]}" -eq 0 ] && echo "    no module crates yet: coverage floor not applied" \
+    [ "${#modules[@]}" -eq 0 ] && echo "    no module code yet: coverage floor not applied" \
       || echo "    cargo-llvm-cov not installed: coverage floor not applied"
   fi
 }

@@ -10,3 +10,7 @@ package-lock.json
 .buildkite
 .gitlab-ci.yml
 .agentic-standard.json
+# Agent hook configs keep the format they ship with.
+.codex
+.cursor
+.gemini

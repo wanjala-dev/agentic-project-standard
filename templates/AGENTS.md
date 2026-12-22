@@ -16,6 +16,8 @@ must never happen belongs in a hook or CI check, not here.
 scripts/install-tools.sh     # once: pinned tools + git hooks
 scripts/check.sh             # THE gate: format, lint, types, architecture, tests + coverage, security
 scripts/check.sh format lint # just those steps (scripts/check.sh --list shows all)
+scripts/new-module.sh <name> # a new module that already passes the architecture tests
+scripts/wt.sh new <name> --paths "path/**"   # a worktree + a claim on the paths you'll touch
 <one command to run it locally>
 ```
 A change is not done until `scripts/check.sh` passes.
@@ -45,7 +47,8 @@ Before any of these, present 2–3 options with a recommendation and wait for ap
 - The robust fix, solved once; no workaround that hides a cause.
 - Reuse before building: search for an existing implementation first.
 - Pin every version (lockfile, action SHAs, image tags/digests); never `:latest`.
-- Work on a `feat/`/`fix/` branch in a worktree; PR to `main`; never push to `main`.
+- Work on a `feat/`/`fix/` branch in a worktree (`scripts/wt.sh`); PR to `main`; never push to `main`.
+- Before a PR, get an independent review from a session that didn't write the change (Claude Code: `/review`).
 - No secrets in git.
 - __AI_ATTRIBUTION__
 - Docs go in `docs/`; decisions in `docs/adr/`.

@@ -4,7 +4,7 @@
 set -uo pipefail
 HOOK_FAIL_OPEN=1
 . "$(dirname "$0")/_lib.sh"
-f=$(json_field .tool_input.file_path)
+f=$(hook_get file)
 [ -n "$f" ] && [ -f "$f" ] || exit 0
 root="${CLAUDE_PROJECT_DIR:-$(git -C "$(dirname "$f")" rev-parse --show-toplevel 2>/dev/null || pwd)}"
 

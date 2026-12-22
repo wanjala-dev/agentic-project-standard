@@ -225,6 +225,7 @@ if ! $dry; then
   subst AGENTS.md "<Language + framework + versions, database, queue, frontend, infra target. Link the stack ADR.>" \
     "Scaffolded as: $stack_line (CI: $ci). <Add versions, database, queue, frontend, infra target; link the stack ADR.>"
   if $ddd; then subst AGENTS.md ' <!--ddd-->' ''; else drop_lines AGENTS.md '<!--ddd-->'; fi
+  [ "$lang" = none ] && drop_lines AGENTS.md 'scripts/new-module.sh'
   subst docs/architecture/README.md __STANDARD_VERSION__ "$version"
   subst docs/architecture/README.md __PUBLIC_API__ "$public_api"
   subst docs/architecture/README.md __ARCH_TESTS__ "$arch_dir"
