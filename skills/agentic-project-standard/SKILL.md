@@ -300,8 +300,9 @@ Everything below is written by the scaffold and works without this plugin instal
 | Conformance | `doctor.sh [--json] [dir]` (plugin: `/agentic-project-standard:doctor`) | Pass/fail/warn per rule with a fix for each; also audits repos that were never scaffolded, and warns when a project is behind the standard's version (`.agentic-standard.json`) |
 
 Verify a hook by piping it a payload (examples in each script's header), never by its name. The
-other agents' configs wrap the same scripts; their payload shapes are covered by the self-test, but
-have not been exercised inside every one of those tools.
+other agents' configs wrap the same scripts. The self-test runs each config's command exactly as
+written, with that tool's payload shape and environment; the configs have not been exercised inside
+Codex, Cursor, Copilot or Gemini themselves.
 
 **Keep the standard alive:** when a project teaches a lesson (a new trap, a better hook, a missing
 check), fix it in the standard's repo, with a self-test, rather than only in the project.
