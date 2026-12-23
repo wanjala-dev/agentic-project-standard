@@ -127,6 +127,17 @@ section_core() {
   scaffold --lang python --python 3.13 "$p/py313"
   grep -q '^FROM python:3.13-slim-bookworm$' "$p/py313/Dockerfile" && [ "$("$here/doctor.sh" --json "$p/py313" | jq -r '.checks[] | select(.id == "images-pinned") | .status')" = warn ]     && ok "--python 3.13 drops the 3.14 digest and doctor flags the unpinned base until it's re-pinned" || bad "--python base image handling"
 
+  # Scaffolding into an existing worktree or a subdirectory of a repo must not run `git init`: in a
+  # worktree it re-initializes the shared repo and rewrites core settings in the main .git/config.
+  local gr="$tmp/gitrepo"; mkdir -p "$gr" && git -C "$gr" init -q -b main && (cd "$gr" && gitinit && git commit -q --allow-empty -m init)
+  git -C "$gr" config core.filemode false; cp "$gr/.git/config" "$tmp/gitconfig.before"
+  git -C "$gr" worktree add -q "$tmp/gitwt" -b feat/scaffold-here
+  scaffold --lang none --ci none --name wt "$tmp/gitwt"
+  cmp -s "$tmp/gitconfig.before" "$gr/.git/config" && [ -f "$tmp/gitwt/.git" ] && grep -q 'git init skipped' "$tmp/scaffold.log" \
+    && ok "scaffolding into a worktree leaves the main repo's .git/config alone (no git init)" || bad "scaffold ran git init in a worktree"
+  scaffold --lang none --ci none --name sub "$gr/services/sub"
+  [ ! -e "$gr/services/sub/.git" ] && ok "scaffolding into a subdirectory of a repo doesn't nest a second repo" || bad "nested repo created"
+
   local before; before=$(find "$p/addons" -type f | wc -l)
   scaffold --lang python --addons django,celery,postgres "$p/addons"
   [ "$(find "$p/addons" -type f | wc -l)" = "$before" ] && grep -q "copied:  0 files" "$tmp/scaffold.log" && ok "re-scaffold is non-destructive" || bad "re-scaffold changed files"

@@ -4,6 +4,14 @@ Projects record the version they were scaffolded from in `.agentic-standard.json
 warns when a project is behind. To upgrade a project: read the entries since its version, re-run the
 scaffold (it never overwrites) and merge the files it lists as skipped, then update the version stamp.
 
+## 0.6.1
+- **Fix: the scaffold no longer runs `git init` inside an existing repository.** It used to check for a
+  `.git` directory, but a worktree's `.git` is a file, so re-scaffolding a worktree ran `git init` there,
+  which re-initializes the shared repository and rewrites core settings (such as `core.filemode`) in the
+  main repo's `.git/config`. Scaffolding into a subdirectory of a repo also created a nested repo. The
+  scaffold now asks git (`rev-parse --is-inside-work-tree`) and skips `git init` when the target is
+  already inside any work tree, and reports which it did (`git:` line; `"git"` in `--json`).
+
 ## 0.6.0
 - **`--framework django|flask` (Python).** A framework is a layer above the language stack: it brings a
   runnable app that keeps the runtime contract, so the Dockerfile, `--deploy k8s` and the gate work as
