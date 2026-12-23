@@ -5,6 +5,31 @@ warns when a project is behind. To upgrade a project: read the entries since its
 scaffold (it never overwrites, and leaves out the kit files you deleted) and merge the files it lists as
 skipped, then update the version stamp.
 
+## 0.18.0
+- **Three agent commands in every scaffolded project,** beside `/review` and `/new-module`, each a short
+  numbered procedure with a stop condition and "don't" lines:
+  - `/feature`: SKILL.md Part 3 as steps. Name the concept (and update `docs/domain/glossary.md` if the
+    project has one), find or create the module, pick its style, write a plan in
+    `docs/plans/<slug>.md` (goal, acceptance criteria, public API changes, tests to write first, flag,
+    hard-to-undo parts), **stop for approval**, then build inward-out and test-first until
+    `scripts/check.sh` passes, and suggest `/review` then `/pr`. Contested decisions go to `/adr` first.
+    Left out of `--iac` repos, which have no modules.
+  - `/adr`: the next numbered ADR in `docs/adr/` from `docs/adr/template.md`, filled in from the
+    conversation, linked to related ADRs, left as `Proposed` for the human to accept, with an honest
+    "Enforced by" line (a named test, hook or CI step, or "review only").
+  - `/pr`: refuses to run on `main`, suggests a split when the diff mixes concerns, stops if
+    `scripts/check.sh` fails, reads the AI-attribution line in `AGENTS.md` instead of assuming, and opens
+    a **draft** PR (`gh pr create --draft` on GitHub; elsewhere it prints the title and body) whose body
+    says why, how, impact on other services, what was verified and what wasn't.
+- **The ADR template has an "Enforced by" line** under "Relates to", so how a decision is enforced is
+  stated in one place (rule 7 in SKILL.md Part 1).
+- **The reviewer subagent tries to disprove each finding before reporting it:** it re-reads the cited
+  code and its callers and keeps only findings with a concrete failure scenario (input or state, wrong
+  result). Its tools stay read-only.
+- To get these in an existing project, re-run the scaffold: the new files are written and nothing is
+  overwritten. `docs/adr/template.md` and `.claude/agents/reviewer.md` already exist there, so merge
+  those by hand if you want the changes.
+
 ## 0.17.1
 - The `aps` banner (bare `aps`, `aps --help`, `aps version` on a terminal) now has the project's mascot, an
   owl, beside the wordmark. Still plain ASCII, and never shown with `--json`, in pipes, in CI or with `NO_COLOR`.

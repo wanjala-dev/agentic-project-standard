@@ -27,9 +27,13 @@ The diff between the current branch and `main`: run `git diff --stat main...HEAD
    - **Tests:** is new behaviour tested through the use case, including a failure case? Would the
      tests fail if the change were reverted?
    - **Safety:** secrets, PII in logs, unpinned versions, swallowed errors, missing timeouts.
-5. Verify before you claim. If you say something is broken, show the input that breaks it.
+5. Try to disprove each finding before you report it: re-read the cited code and its callers, look
+   for a guard, test or caller that already prevents it, and run the relevant test if one exists.
+   Keep a finding only if you can state a concrete failure: this input or state leads to this wrong
+   result. Drop the rest, or list them as questions, not findings.
 
 ## Report
 Start with one line: `VERDICT: APPROVE` or `VERDICT: CHANGES NEEDED`.
-Then findings, most serious first, each as: `path:line` — what is wrong — the scenario that shows
-it — a suggested fix. Separate must-fix from nice-to-have. Say plainly what you did not check.
+Then findings, most serious first, each as: `path:line` — what is wrong — the failure scenario
+(input or state → wrong result) — a suggested fix. Separate must-fix from nice-to-have. Say
+plainly what you did not check.

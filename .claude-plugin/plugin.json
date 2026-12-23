@@ -1,6 +1,6 @@
 {
   "name": "agentic-project-standard",
-  "version": "0.17.1",
+  "version": "0.18.0",
   "description": "An engineering standard and tested starter kit for projects built with AI coding agents: scaffolds Python, TypeScript, Go and Rust repos with enforced architecture tests, one quality gate, security scans and agent guardrails.",
   "author": { "name": "wanjala-dev", "url": "https://github.com/wanjala-dev" },
   "homepage": "https://github.com/wanjala-dev/agentic-project-standard",

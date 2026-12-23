@@ -120,6 +120,9 @@ development; scaffold.sh always uses the files beside it). The kit is described 
   `scripts/wt.sh claims --json`, `scripts/check.sh --list`.
 - **Parallel agents don't collide:** `scripts/wt.sh` gives each task a worktree and a claim on its paths.
 - **Independent review:** a reviewer subagent with fresh context (`/review`).
+- **Procedures, not essays:** Claude Code commands for the workflow the standard asks for: `/feature`
+  (plan in `docs/plans/`, approval, then test-first), `/adr`, `/new-module`, `/review` and `/pr` (a draft PR
+  only after the gate passes).
 - **Small always-on context:** a short `AGENTS.md`; stack rules load only for matching files.
 - **Measured honestly:** one small evaluation so far, which found no difference on easy tasks. See [Does it help?](#does-it-help).
 

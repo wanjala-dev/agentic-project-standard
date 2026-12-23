@@ -299,6 +299,9 @@ The scaffold's next steps list them too.
 
 ## Part 3: Building features
 
+In a scaffolded repo, Claude Code's `/feature` walks these steps, with a plan in `docs/plans/` that a
+human approves before any code.
+
 1. **Language first.** Name the concept in the domain's own terms, used the same way in code, UI and
    docs. If the project keeps a glossary (`--ddd`), add new terms to it in the same PR.
 2. **Find the module.** Create a new one only when the concept belongs to a different language
@@ -347,7 +350,10 @@ Everything below is written by the scaffold and works without this plugin instal
 | The gate | `scripts/check.sh` | What "done" means, for any agent |
 | New module | `scripts/new-module.sh <name>` (Claude Code: `/new-module`) | A module that already passes the architecture tests |
 | Parallel work | `scripts/wt.sh new <name> --paths "…"` | A worktree on `feat/<name>` plus a claim on the paths you'll touch; overlapping claims are refused. Same machine only |
-| Independent review | `.claude/agents/reviewer.md` (Claude Code: `/review`) | A fresh-context reviewer that runs the gate and checks the diff against `AGENTS.md` |
+| Independent review | `.claude/agents/reviewer.md` (Claude Code: `/review`) | A fresh-context reviewer that runs the gate, checks the diff against `AGENTS.md`, and tries to disprove each finding before reporting it |
+| Feature workflow | `.claude/commands/feature.md` (Claude Code: `/feature`) | Part 3 as steps: name it, find the module, plan in `docs/plans/<slug>.md`, stop for approval, then build test-first and run the gate. Not in `--iac` repos |
+| Decision record | `.claude/commands/adr.md` (Claude Code: `/adr`) | The next numbered ADR in `docs/adr/` from `docs/adr/template.md`, with an honest "Enforced by" line; before the code for contested or hard-to-undo decisions |
+| Pull request | `.claude/commands/pr.md` (Claude Code: `/pr`) | Refuses `main`, runs the gate, follows the AI-attribution line in `AGENTS.md`, opens a draft PR whose body says why, how, impact, verified and not verified |
 | Conformance | `doctor.sh [--json] [dir]` (plugin: `/agentic-project-standard:doctor`) | Pass/fail/warn per rule with a fix for each; also audits repos that were never scaffolded, and warns when a project is behind the standard's version (`.agentic-standard.json`) |
 
 Verify a hook by piping it a payload (examples in each script's header), never by its name. The

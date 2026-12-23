@@ -2,6 +2,7 @@
 
 Status: Proposed | Accepted (YYYY-MM-DD) | Superseded by ADR NNNN
 Relates to: <ADRs, issues>
+Enforced by: <the test, hook or CI step that fails when this is broken, or "review only">
 
 ## Context
 What forced this decision? Constraints, the problem, and the options that were on the table.
@@ -15,8 +16,8 @@ whether code complies.
 
 ## Consequences
 - What gets easier, what gets harder, and what we now must not do.
-- How it is enforced (architecture test / CI check / hook). "Enforced by review" means not
-  enforced. Say so.
+- Any check that should enforce this but doesn't exist yet. "Review only" means not enforced:
+  say so in "Enforced by" above.
 
 ## Alternatives considered
 - <Option> — why not.
