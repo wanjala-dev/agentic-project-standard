@@ -128,6 +128,34 @@ never uses Encore Cloud or the Encore Platform (both paid services): images are 
 `encore build docker` and deployed by you. The CLI collects usage telemetry by default; every script here
 sets `DISABLE_ENCORE_TELEMETRY=1`, as Encore's docs describe.
 
+## Infrastructure as code (`--iac opentofu`)
+| Tool | Used for | License |
+|---|---|---|
+| [OpenTofu](https://github.com/opentofu/opentofu) | `fmt`, `validate`, `test` (mocked providers), plan and apply in CI | MPL-2.0 |
+| [AWS provider](https://github.com/hashicorp/terraform-provider-aws) (`hashicorp/aws`, from registry.opentofu.org) | Managing AWS resources | MPL-2.0 |
+| trivy (above) | Misconfiguration checks on the OpenTofu code: its built-in AWS checks plus the repo's own Rego in `policy/` | Apache-2.0 |
+| [aws-actions/configure-aws-credentials](https://github.com/aws-actions/configure-aws-credentials) | GitHub OIDC to short-lived AWS credentials in the plan, apply and drift jobs | MIT |
+| actions/upload-artifact, actions/download-artifact | Carry the saved (encrypted) plan from the plan job to the approved apply job | MIT |
+
+**OpenTofu, not Terraform.** Terraform moved to the Business Source License (BUSL 1.1) in version 1.6,
+which is not an open-source license and restricts some commercial uses. OpenTofu is the Linux Foundation
+fork of the last MPL-2.0 Terraform. The kit pins it in `install-tools.sh` and checks the SHA-256 from the
+release's `SHA256SUMS`; that file is also signed with cosign (the command is in the script's comments).
+**Telemetry:** OpenTofu sends none (no version-check "checkpoint" call; its OpenTelemetry tracing is opt-in
+and only exports when `OTEL_TRACES_EXPORTER` is set, which `check.sh` unsets). trivy does send anonymous
+usage data by default; every script sets `TRIVY_DISABLE_TELEMETRY=true`.
+
+**Deliberately not used:**
+- **tflint.** Its own code is MPL-2.0, but its release binaries bundle BUSL-licensed Terraform code, so
+  the kit leaves it out. `tofu validate` catches invalid references and arguments, and trivy plus the
+  Rego in `policy/` covers the rules a linter would add.
+- **checkov** (Apache-2.0). It overlaps trivy's AWS checks almost entirely for what the kit enforces
+  (public buckets, encryption, open ingress, IAM wildcards), and would add a Python runtime and a second
+  policy language to the gate. The kit's own rules are Rego, which trivy runs; add checkov if you need one
+  of its frameworks (for example CIS benchmark mappings) that trivy lacks.
+- **LocalStack.** Its free plan's terms don't allow commercial use. The self-test never applies anything:
+  module tests use OpenTofu's `mock_provider`, and plans against AWS run only in your CI with your OIDC roles.
+
 ## Update bots
 | Tool | Where | License |
 |---|---|---|

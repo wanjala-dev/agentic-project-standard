@@ -281,6 +281,18 @@ modules = ["src.billing.infrastructure", "src.identity.infrastructure"]
   resolver. The gate's `zeitwerk:check` makes sure every file defines the constant its path names, which
   the resolver relies on.
 - **Java/Kotlin:** ArchUnit expresses all of the above directly.
+- **OpenTofu (`--iac opentofu`):** infrastructure has no imports, so the "architecture tests" are policy
+  checks, run by `scripts/check.sh policy` (and the Stop hook, via `.claude/arch-tests.cmd`). trivy's
+  built-in AWS checks catch insecure resources (public buckets, a missing public access block,
+  unencrypted storage, open ingress inside a security group). The repo's own Rego in `policy/` adds what
+  they miss and the structure rules: SSH/RDP open to the internet through the standalone rule resources
+  (`admin_ports.rego`), any Allow of `*`/`*:*` in a managed or inline IAM policy (`iam_wildcards.rego`),
+  no provider block inside a module and no module reaching into another (`module_boundaries.rego`, on
+  trivy's `terraform-raw` input), and the required `default_tags` on every AWS provider
+  (`required_tags.rego`, on the adapted `cloud` input, which resolves locals). Two rules are
+  plain text checks in `check.sh`, because trivy hands Rego evaluated values rather than source: no
+  literal 12-digit account ID outside an `env.tf`, and no `../` out of a module's directory. The
+  self-test plants each mistake and requires the finding's ID in the output.
 
 ## 5. Wiring
 

@@ -33,6 +33,13 @@ Run one command, answer a few questions, and get a repo where the rules are **en
   Pod Security, default-deny NetworkPolicy, probes, limits, a migrate Job) and a local k3d cluster that
   actually enforces NetworkPolicy. One command deploys in phases: database, migration, then the app.
   No Terraform or cloud setup; bring your own cluster for production.
+- **Infrastructure as code as its own project type (`--iac opentofu`):** a standalone OpenTofu repo for
+  AWS laid out the way AWS Prescriptive Guidance recommends: a root per environment (S3 state with native
+  locking, state and plans encrypted with KMS), reusable modules with mocked `tofu test` suites, a
+  bootstrap root for the state bucket and GitHub OIDC roles, and policy checks (trivy + the repo's own
+  Rego) that catch public buckets, unencrypted storage, open admin ports, IAM wildcards, missing tags,
+  stray account IDs and module-boundary violations. The gate needs no cloud credentials; CI plans with a
+  read-only OIDC role and applies only from main through an approved `prod` environment.
 - **Agent guardrails:** hooks that block pushes to `main` and writes to secrets, and fail closed.
 - **Your CI:** GitHub Actions, GitLab CI or Buildkite, each a few lines that call the gate.
 
@@ -40,7 +47,7 @@ Run one command, answer a few questions, and get a repo where the rules are **en
 |---|---|
 | `skills/agentic-project-standard/SKILL.md` | The standard: size profiles, working rules, day-one checklist, definition of done |
 | `…/architecture.md`, `operations.md`, `architecture-tests.md` | The reasoning: module rules and DDD, running it in production, how the tests work |
-| `…/stacks/` | Tested starters for **python** (frameworks **django**, **flask**; add-ons **celery**, **postgres**), **typescript**, **go**, **rust** |
+| `…/stacks/` | Tested starters for **python** (frameworks **django**, **flask**; add-ons **celery**, **postgres**), **typescript**, **go**, **rust**, and **iac-opentofu** (infrastructure repos) |
 | `…/starter/`, `templates/`, `ci/` | Stack-neutral files: hooks, scripts, `AGENTS.md`, rules, CI for each provider |
 | `scaffold.sh`, `doctor.sh` | Scaffold a project (never overwrites); check any repo against the standard |
 | `cli/` | `aps`, a command-line tool (Go) that wraps those scripts and a project's gate |
@@ -70,6 +77,7 @@ agentic-project-standard/scaffold.sh --lang typescript --ci gitlab ./my-api
 agentic-project-standard/scaffold.sh --lang go --module github.com/me/svc --ci buildkite ./svc
 agentic-project-standard/scaffold.sh --lang go --addons postgres --deploy k8s ./svc   # + Kubernetes
 agentic-project-standard/scaffold.sh --lang rust ./engine
+agentic-project-standard/scaffold.sh --iac opentofu ./infra                         # OpenTofu on AWS
 agentic-project-standard/doctor.sh ./existing-repo      # what would it take to meet the standard?
 ```
 Then, in the new repo: `scripts/install-tools.sh && scripts/check.sh`. With `--deploy k8s`:

@@ -28,6 +28,7 @@ type ScaffoldFlag struct {
 func ScaffoldFlags() []ScaffoldFlag {
 	return []ScaffoldFlag{
 		{Name: "lang", Usage: "language stack", Values: []string{"python", "typescript", "go", "rust", "ruby", "none"}},
+		{Name: "iac", Usage: "an infrastructure repo instead of an app (alone: no --lang, --framework, --addons or --deploy)", Values: []string{"opentofu"}},
 		{Name: "framework", Usage: "runnable app framework", Values: []string{"none", "django", "flask", "encore", "rails"}},
 		{Name: "addons", Usage: "comma list of add-ons", Values: []string{"celery", "ai", "postgres"}},
 		{Name: "no-ai", Bool: true, Usage: "django without the ai add-on"},
