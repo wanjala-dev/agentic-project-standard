@@ -5,6 +5,7 @@ package application
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -29,12 +30,18 @@ type Target interface {
 	Abs(path string) (string, error)
 	MkdirAll(path string) error
 	WriteNew(path string, data []byte, mode fs.FileMode) error // fails if path exists
+	ReadFile(path string) ([]byte, error)
+	Replace(path string, data []byte, mode fs.FileMode) error // atomically: the stamp, and nothing else
 }
 
 // VCS initializes the project's repository.
 type VCS interface {
 	TopLevel(ctx context.Context, dir string) (string, bool)
 	Init(ctx context.Context, dir string) error
+	// DeletedSince returns the paths (relative to dir) deleted from dir in the commits after the one that
+	// first added the file at rel: what the project deleted after it was scaffolded. Empty without git,
+	// commits or that file.
+	DeletedSince(ctx context.Context, dir, rel string) map[string]bool
 }
 
 // Request is one scaffold run: scaffold.sh's command line and the terminal it runs on.
@@ -91,6 +98,9 @@ anything already present is listed as SKIPPED so you can merge it by hand.
     --json      print a machine-readable result on stdout (for agents and scripts)
     --dry-run   show what would be copied or skipped; write nothing
     --interactive  ask on stdin even when not a terminal (for scripted answers)
+    --restore   also write the kit's files this project deleted. A re-run leaves them out: the stamp
+                (.agentic-standard.json) lists every file the kit wrote, and for a project stamped
+                before that list existed, git history says what was deleted since
   Every language stack gets a Dockerfile and the runtime contract (docs/runbooks/runtime.md).
   scaffold.sh <dir> <python|common> [name]                    legacy form (common = --lang none)
 `
@@ -163,7 +173,12 @@ func (s *Service) scaffold(ctx context.Context, r Request) error {
 			return err
 		}
 	}
-	plan, err := k.Plan(a, func(rel string) bool { return s.target.Exists(filepath.Join(dir, filepath.FromSlash(rel))) })
+	prior := s.priorFiles(ctx, dir)
+	var deleted domain.Deleted
+	if !a.Restore && prior.known != nil {
+		deleted = func(rel string) bool { return prior.known[rel] }
+	}
+	plan, err := k.Plan(a, func(rel string) bool { return s.target.Exists(filepath.Join(dir, filepath.FromSlash(rel))) }, deleted)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotPorted) {
 			return fmt.Errorf("the aps engine can't scaffold this yet: %w", err)
@@ -172,7 +187,7 @@ func (s *Service) scaffold(ctx context.Context, r Request) error {
 	}
 	rep := Report{Plan: plan, KitVersion: k.Version}
 	if !a.DryRun {
-		if err := s.write(ctx, k, plan, dir, r.Revision, r.KitDir == "", &rep); err != nil {
+		if err := s.write(ctx, k, plan, dir, r.Revision, r.KitDir == "", prior, &rep); err != nil {
 			return err
 		}
 	}
@@ -182,6 +197,11 @@ func (s *Service) scaffold(ctx context.Context, r Request) error {
 	}
 	if rep.Next, err = nextSteps(k, plan); err != nil {
 		return err
+	}
+	if a.JSON {
+		for _, w := range rep.Warnings { // the text report shows them; with --json, stderr does too
+			_, _ = fmt.Fprintf(r.Stderr, "warning: %s\n", w)
+		}
 	}
 	if a.JSON {
 		return wrapWrite(rep.WriteJSON(r.Stdout))
@@ -197,7 +217,48 @@ func wrapWrite(err error) error {
 }
 
 // write renders and writes every planned file, the empty directories, the stamp, and initializes git.
-func (s *Service) write(ctx context.Context, k *domain.Kit, plan *domain.Plan, dir, revision string, embedded bool, rep *Report) error {
+// prior is what an earlier scaffold of this project left: its stamp, and the paths the kit wrote there.
+type prior struct {
+	stamp    []byte          // nil: no stamp (never scaffolded, or the stamp was removed)
+	files    []string        // the stamp's "files" (schema 3)
+	hasFiles bool            // the stamp has "files"
+	known    map[string]bool // paths a missing file at means the project deleted it (nil: none known)
+}
+
+// priorFiles reads what an earlier scaffold left. A schema 3 stamp lists every path the kit wrote; an
+// older stamp doesn't, so for it git history says what the project deleted after it was stamped. Without
+// a stamp nothing is known: the directory was never scaffolded, and every missing file is written.
+func (s *Service) priorFiles(ctx context.Context, dir string) prior {
+	data, err := s.target.ReadFile(filepath.Join(dir, StampPath))
+	if err != nil {
+		return prior{}
+	}
+	p := prior{stamp: data}
+	if p.files, p.hasFiles = StampFiles(data); p.hasFiles {
+		p.known = make(map[string]bool, len(p.files))
+		for _, f := range p.files {
+			p.known[f] = true
+		}
+		return p
+	}
+	p.known = s.vcs.DeletedSince(ctx, dir, StampPath)
+	return p
+}
+
+// stampFiles is the stamp's new "files": the earlier ones and every path this plan has, once.
+func stampFiles(p prior, plan *domain.Plan) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, f := range append(append([]string(nil), p.files...), plan.Paths()...) {
+		if !seen[f] {
+			seen[f] = true
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func (s *Service) write(ctx context.Context, k *domain.Kit, plan *domain.Plan, dir, revision string, embedded bool, p prior, rep *Report) error {
 	for _, e := range plan.Entries {
 		data := e.Content
 		if !e.Generated {
@@ -219,11 +280,25 @@ func (s *Service) write(ctx context.Context, k *domain.Kit, plan *domain.Plan, d
 		}
 	}
 	stamp := filepath.Join(dir, StampPath)
-	if !s.target.Exists(stamp) {
-		if err := s.target.WriteNew(stamp, Stamp(plan.Answers, k.Version, embedded, revision), 0o644); err != nil {
+	files := stampFiles(p, plan)
+	switch {
+	case !s.target.Exists(stamp):
+		if err := s.target.WriteNew(stamp, Stamp(plan.Answers, k.Version, embedded, revision, files), 0o644); err != nil {
 			return err
 		}
 		rep.Stamped = true
+	case p.stamp != nil:
+		// The rest of the stamp stays as it is: it says what the project was scaffolded from.
+		updated, err := WithStampFiles(p.stamp, files)
+		if err != nil {
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("the files written weren't recorded in %s (%v), so a later re-run may write them again if you delete them", StampPath, err))
+			break
+		}
+		if !bytes.Equal(updated, p.stamp) {
+			if err := s.target.Replace(stamp, updated, 0o644); err != nil {
+				return err
+			}
+		}
 	}
 	// Only initialize a repository when the target isn't already inside one. A worktree's .git is a file,
 	// and a subdirectory of a repository has none: git init there would re-initialize the shared repository

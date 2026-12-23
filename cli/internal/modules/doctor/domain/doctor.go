@@ -191,7 +191,7 @@ func Run(r Repo, kit Kit) *Report {
 			rep.add("version", Pass, "up to date with the standard (v"+rep.StandardVersion+")")
 		} else {
 			rep.add("version", Warn, fmt.Sprintf("scaffolded from v%s; the standard is now v%s", rep.ProjectVersion, rep.StandardVersion),
-				"Read the changelog, then re-run '"+scaffold+"' (it never overwrites) and merge the files it lists as skipped. Update \"version\" in .agentic-standard.json when done.")
+				"Read the changelog, then re-run '"+scaffold+"' (it never overwrites, and leaves out the kit files you deleted) and merge the files it lists as skipped. Update \"version\" in .agentic-standard.json when done.")
 		}
 	} else {
 		rep.add("stamp", Warn, "not scaffolded from the standard (no .agentic-standard.json); detected: "+kind,

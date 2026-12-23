@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/scaffolding/domain"
 )
@@ -15,8 +17,11 @@ import (
 const StampPath = ".agentic-standard.json"
 
 // StampSchema is the stamp's schema. Schema 1 (scaffold.sh up to v0.10.0) has no "schema" key and only
-// the top-level choices; schema 2 adds the remaining answers and the template the project came from.
-const StampSchema = 2
+// the top-level choices; schema 2 adds the remaining answers and the template the project came from;
+// schema 3 adds "files", every project path the kit has a file for (written, or already there), so a
+// re-run can tell a file the project deleted from one the kit added since. A re-run adds "files" to an
+// older stamp, keeping the rest of it as it is.
+const StampSchema = 3
 
 // Report is what a scaffold did, in scaffold.sh's --json shape.
 type Report struct {
@@ -26,6 +31,7 @@ type Report struct {
 	Git        string
 	Next       []string
 	Stamped    bool
+	Warnings   []string
 }
 
 // jstr escapes a string for the report: backslash, quote and control characters.
@@ -58,13 +64,9 @@ func jarr(items []string) string {
 // WriteJSON prints the report as one line of JSON, byte for byte the shape scaffold.sh prints.
 func (r *Report) WriteJSON(w io.Writer) error {
 	a := r.Plan.Answers
-	skipped := r.Plan.Skipped
-	if skipped == nil {
-		skipped = []string{}
-	}
-	_, err := fmt.Fprintf(w, `{"name": "%s", "version": "%s", "target": "%s", "lang": "%s", "framework": "%s", "iac": "%s", "addons": %s, "profile": "%s", "ci": "%s", "deploy": "%s", "ddd": %t, "agents": %s, "dry_run": %t, "git": "%s", "copied": %s, "skipped": %s, "next": %s}`+"\n",
+	_, err := fmt.Fprintf(w, `{"name": "%s", "version": "%s", "target": "%s", "lang": "%s", "framework": "%s", "iac": "%s", "addons": %s, "profile": "%s", "ci": "%s", "deploy": "%s", "ddd": %t, "agents": %s, "dry_run": %t, "git": "%s", "copied": %s, "skipped": %s, "deleted": %s, "warnings": %s, "next": %s}`+"\n",
 		jstr(a.Name), jstr(r.KitVersion), jstr(a.Target), a.Lang, a.Framework, a.IAC, jarr(a.Addons), a.Profile, a.CI, a.Deploy, a.DDD,
-		jarr(a.Agents), a.DryRun, jstr(r.Git), jarr(r.Copied), jarr(skipped), jarr(r.Next))
+		jarr(a.Agents), a.DryRun, jstr(r.Git), jarr(r.Copied), jarr(r.Plan.Skipped), jarr(r.Plan.Deleted), jarr(r.Warnings), jarr(r.Next))
 	if err != nil {
 		return fmt.Errorf("writing JSON: %w", err)
 	}
@@ -92,6 +94,15 @@ func (r *Report) WriteText(w io.Writer) error {
 			fmt.Fprintf(&b, "    %s\n", s)
 		}
 	}
+	if len(r.Plan.Deleted) > 0 {
+		b.WriteString("  LEFT OUT (this project deleted them; --restore writes them again):\n")
+		for _, s := range r.Plan.Deleted {
+			fmt.Fprintf(&b, "    %s\n", s)
+		}
+	}
+	for _, w := range r.Warnings {
+		fmt.Fprintf(&b, "  warning: %s\n", w)
+	}
 	b.WriteString("Next:\n")
 	for i, n := range r.Next {
 		fmt.Fprintf(&b, "  %d. %s\n", i+1, n)
@@ -118,7 +129,7 @@ func jsonString(s string) string {
 //	answers:  every remaining choice, so the project can be regenerated exactly (with the top-level ones)
 //	template: the kit version, where the kit came from (embedded in aps, or a kit directory), and for an
 //	          embedded kit the VCS revision aps was built from
-func Stamp(a *domain.Answers, version string, embedded bool, revision string) []byte {
+func Stamp(a *domain.Answers, version string, embedded bool, revision string, files []string) []byte {
 	source := "directory"
 	if embedded {
 		source = "embedded"
@@ -132,6 +143,82 @@ func Stamp(a *domain.Answers, version string, embedded bool, revision string) []
 	fmt.Fprintf(&b, "  \"schema\": %d,\n", StampSchema)
 	fmt.Fprintf(&b, "  \"answers\": {\"name\": %s, \"module\": %s, \"no_ai\": %t, \"ai_attribution\": %s, \"python\": %s, \"line_length\": %s},\n",
 		jsonString(a.Name), jsonString(a.Module), a.NoAI, jsonString(a.AIAttribution), jsonString(a.Python), jsonString(a.LineLength))
-	fmt.Fprintf(&b, "  \"template\": {\"kit_version\": %s, \"source\": %s, \"revision\": %s}\n}\n", jsonString(version), jsonString(source), jsonString(revision))
+	fmt.Fprintf(&b, "  \"template\": {\"kit_version\": %s, \"source\": %s, \"revision\": %s}", jsonString(version), jsonString(source), jsonString(revision))
+	b.WriteString(filesKey(files))
 	return b.Bytes()
+}
+
+// filesKeyStart begins the "files" key; it is always the stamp's last key, so a re-run can replace it.
+const filesKeyStart = ",\n  \"files\": ["
+
+// filesKey is the stamp's last key and its closing brace: one path per line, sorted, so a change to it
+// reads well in a diff.
+func filesKey(files []string) string {
+	sorted := append([]string(nil), files...)
+	sort.Strings(sorted)
+	var b strings.Builder
+	b.WriteString(filesKeyStart)
+	for i, f := range sorted {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		b.WriteString("\n    " + jsonString(f))
+	}
+	if len(sorted) > 0 {
+		b.WriteString("\n  ")
+	}
+	b.WriteString("]\n}\n")
+	return b.String()
+}
+
+// StampFiles returns the stamp's "files" and whether it has them (a stamp older than schema 3 doesn't).
+func StampFiles(stamp []byte) ([]string, bool) {
+	var s struct {
+		Files *[]string `json:"files"`
+	}
+	if json.Unmarshal(stamp, &s) != nil || s.Files == nil {
+		return nil, false
+	}
+	return *s.Files, true
+}
+
+// WithStampFiles returns the stamp with its "files" set to files, everything else as it was. It refuses
+// a stamp it can't edit safely: not a JSON object, or a "files" key that isn't the last one as Stamp
+// writes it.
+func WithStampFiles(stamp []byte, files []string) ([]byte, error) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(stamp, &obj); err != nil {
+		return nil, fmt.Errorf("%s isn't a JSON object: %w", StampPath, err)
+	}
+	head := string(stamp)
+	if _, ok := obj["files"]; ok {
+		i := strings.LastIndex(head, filesKeyStart)
+		if i < 0 {
+			return nil, fmt.Errorf("%s has a \"files\" key that isn't the last one as aps writes it", StampPath)
+		}
+		head = head[:i]
+	} else {
+		head = strings.TrimRightFunc(head, unicode.IsSpace)
+		if !strings.HasSuffix(head, "}") {
+			return nil, fmt.Errorf("%s doesn't end with }", StampPath)
+		}
+		head = strings.TrimRightFunc(strings.TrimSuffix(head, "}"), unicode.IsSpace)
+	}
+	out := []byte(head + filesKey(files))
+	got, ok := StampFiles(out)
+	if !ok || len(got) != len(files) {
+		return nil, fmt.Errorf("%s can't be updated safely", StampPath)
+	}
+	var check map[string]json.RawMessage
+	if err := json.Unmarshal(out, &check); err != nil || len(check) != len(obj)+boolInt(obj["files"] == nil) {
+		return nil, fmt.Errorf("%s can't be updated safely", StampPath)
+	}
+	return out, nil
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

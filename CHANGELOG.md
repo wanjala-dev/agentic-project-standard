@@ -2,7 +2,22 @@
 
 Projects record the version they were scaffolded from in `.agentic-standard.json`; `doctor.sh`
 warns when a project is behind. To upgrade a project: read the entries since its version, re-run the
-scaffold (it never overwrites) and merge the files it lists as skipped, then update the version stamp.
+scaffold (it never overwrites, and leaves out the kit files you deleted) and merge the files it lists as
+skipped, then update the version stamp.
+
+## 0.16.1
+- **Fix: re-running the scaffold brought back files the project had deleted on purpose.** It never
+  overwrote anything, but it wrote every kit file that was missing, so a deleted ADR, workflow or agent
+  config reappeared on every re-run, including the upgrade the changelog recommends. The stamp
+  (`.agentic-standard.json`, schema 3) now lists every path the kit has a file for, and a re-run leaves
+  out a listed file that's missing, under **LEFT OUT** in the report and `"deleted"` in `--json`. Files
+  the kit added since are still written, so upgrades and promotions (`--profile product`, a new add-on)
+  work as before. `--restore` writes the deleted files again.
+- A project stamped before this release has no list yet: its first re-run uses git history instead (a
+  file deleted or moved away after the stamp was committed stays deleted), then records the list. A file
+  deleted before the project's first commit can't be seen there and is written once more.
+- `--json` also reports `"warnings"`, e.g. when a hand-edited stamp can't be updated safely (it is then
+  left untouched).
 
 ## 0.16.0
 - **Flask, Rails and Encore: an OpenAPI 3 contract and Swagger UI out of the box,** as Django has. Each

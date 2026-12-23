@@ -140,6 +140,15 @@ With the top-level choices, `answers` is every input the engine takes, so the pr
 regenerated exactly. `template.source` says whether the kit was embedded (then `revision` identifies
 it) or a kit directory (then `revision` is empty, since the binary's revision says nothing about it).
 
+**Schema 3 adds `files`** (v0.16.1), always the last key: every project path the kit has a file for,
+written or already there, one per line and sorted. It is how a re-run tells a file the project deleted on
+purpose (in `files`, missing now: left out and listed, `--restore` writes it again) from one the kit
+added since (not in `files`: written). Each run adds its paths; nothing else in the stamp changes. A
+stamp from before schema 3 gains `files` on its next re-run; for that run, git history stands in for it:
+a path deleted (or moved away) in the commits after the one that added the stamp counts as deleted. A
+file removed before its first commit under an old stamp can't be told apart and is written again. A stamp
+aps can't edit safely is left as it is, with a warning.
+
 **Migration from schema 1** (no `"schema"` key): the top-level keys are read as they are; the missing
 answers are inferred from the project (`name` from the directory, `module` from go.mod, `python` from
 `.python-version`, `line_length` from pyproject.toml, `.prettierrc.json` or rustfmt.toml,

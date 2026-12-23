@@ -327,7 +327,7 @@ func TestResolveAndPlan(t *testing.T) {
 		strings.Join(a.Implied, ",") != "db" || strings.Join(a.Agents, ",") != "claude,codex" || a.Target != "/abs/proj" {
 		t.Errorf("answers: %+v", a)
 	}
-	p, err := k.Plan(a, func(rel string) bool { return rel == "README.md" })
+	p, err := k.Plan(a, func(rel string) bool { return rel == "README.md" }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,8 +354,23 @@ func TestResolveAndPlan(t *testing.T) {
 		}
 	}
 
+	// A path the project deleted is left out, listed once; an existing generated file is kept.
+	p, err = k.Plan(a, func(rel string) bool { return rel == "gen.txt" }, func(rel string) bool { return rel == "app.py" || rel == "db.sql" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(p.Copied(), " "); got != "scripts/run.sh tests/architecture/a.py README.md .rules/RULES.md" {
+		t.Errorf("with deletions, copied: %s", got)
+	}
+	if strings.Join(p.Deleted, ",") != "app.py,db.sql" || strings.Join(p.Kept, ",") != "gen.txt" {
+		t.Errorf("deleted %v kept %v", p.Deleted, p.Kept)
+	}
+	if got := strings.Join(p.Paths(), " "); got != "scripts/run.sh tests/architecture/a.py README.md .rules/RULES.md app.py db.sql gen.txt" {
+		t.Errorf("paths: %s", got)
+	}
+
 	a, _ = resolve(t, k, "--profile", "prototype", "--dry-run", "--agents", "codex,codex")
-	p, err = k.Plan(a, func(string) bool { return false })
+	p, err = k.Plan(a, func(string) bool { return false }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +417,7 @@ func TestResolveAndPlan(t *testing.T) {
 	}
 	delete(k.Layers, "stacks/python")
 	a, _ = resolve(t, k)
-	if _, err := k.Plan(a, func(string) bool { return false }); !errors.Is(err, ErrNotPorted) {
+	if _, err := k.Plan(a, func(string) bool { return false }, nil); !errors.Is(err, ErrNotPorted) {
 		t.Errorf("a missing layer manifest: %v", err)
 	}
 }
