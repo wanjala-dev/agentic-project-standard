@@ -200,6 +200,10 @@ These are hard rules, not preferences.
 
 Do all of this before the first feature. Each item is small; skipping it is what's expensive.
 
+The scaffold does most of it, and the gate or a hook checks what it does. Items marked *(not in the
+starters)* are not shipped: they are yours to build or switch on, and nothing checks them until you do.
+The scaffold's next steps list them too.
+
 **Repo & workflow**
 - [ ] Git repo with a `.gitignore` that covers secrets (`.env*` except `.env.example`), build
       output, caches, test artifacts and editor files.
@@ -211,7 +215,8 @@ Do all of this before the first feature. Each item is small; skipping it is what
       Never reuse a worktree for an unrelated task.
 - [ ] Small, single-concern PRs. The PR body explains **why + how**, plus impact on other
       services. Follow the owner's AI-attribution policy for commits (this standard's default: none).
-- [ ] Branch protection on `main`: required CI checks, no direct pushes.
+- [ ] Branch protection on `main`: required CI checks, no direct pushes. *(Not in the starters: a
+      setting on the git host. The agent hooks only block pushes from the agent.)*
 
 **Secrets**
 - [ ] Secrets come only from env vars or a secret manager. `.env.example` lists every key with
@@ -244,7 +249,7 @@ Do all of this before the first feature. Each item is small; skipping it is what
       `docs/domain/glossary.md` and `docs/architecture/context-map.md`. A CRUD service doesn't need it.
 - [ ] Architecture tests exist from the first commit, even when there's only one module
       (`architecture-tests.md`: at least the structure, layer, boundary and test-hygiene sets).
-- [ ] Feature flags exist from day one, so unfinished capabilities ship dark.
+- [ ] Feature flags exist from day one, so unfinished capabilities ship dark. *(Not in the starters: you build it.)*
 
 **Quality gates**
 - [ ] Formatter and linter configured and pinned (Python: `ruff` lint + format; TS: `eslint` +
@@ -253,7 +258,8 @@ Do all of this before the first feature. Each item is small; skipping it is what
       **integration** (real DB) and **architecture** (boundary fitness functions).
       E2E (Playwright) once there is a UI.
 - [ ] The test suite **cannot reach paid or live external services**: fake credentials pinned in
-      test settings, and network clients that refuse live calls. Prove it with a test.
+      test settings, and network clients that refuse live calls. Prove it with a test. *(The Python and
+      TypeScript starters ship that test; on Go, Rust and Ruby you write it.)*
 - [ ] **One gate, `scripts/check.sh`,** run by git hooks, agents and CI: locked install → format →
       lint → types → architecture tests → tests with a coverage floor → security (secrets +
       vulnerable dependencies). CI runs keyless with least privilege; GitHub workflows are audited
@@ -268,21 +274,25 @@ Do all of this before the first feature. Each item is small; skipping it is what
       enforce it).
 - [ ] `/healthz` (liveness) and `/readyz` (readiness, with dependency checks) per the runtime contract.
 - [ ] Every request, task and query is **named and costed** in telemetry (`operations.md` §3);
-      timeouts and bounds on all IO, pools and queues (`operations.md` §4).
+      timeouts and bounds on all IO, pools and queues (`operations.md` §4). *(Not in the starters yet,
+      beyond the web server's access log and its own timeouts.)*
 - [ ] Structured logging: a module-level logger, never `print`, with context IDs on every line,
       `logger.exception` for errors, and **no PII or secrets in logs**. A correlation ID
-      propagates across requests and background jobs.
+      propagates across requests and background jobs. *(The starters log JSON; only Rails tags each
+      line with the request ID so far.)*
 - [ ] Schema migrations and seed data run in a dedicated migrate step or job, never as a side effect
       of the web process starting. One canonical seed command.
-- [ ] Background work goes through a queue with workers. HTTP handlers stay fast.
+- [ ] Background work goes through a queue with workers. HTTP handlers stay fast. *(Shipped only by
+      the `celery` add-on.)*
 - [ ] Containers run as a numeric non-root user, read-only root filesystem, base images pinned by digest,
       no package manager at runtime, resource limits set; the image is scanned in the gate.
 
 **Security baseline**
 - [ ] Authn/authz decided in an ADR. Permission checks live in the capability/use case, not only
-      in the UI or a single door.
-- [ ] Append-only audit log for security-relevant actions.
+      in the UI or a single door. *(Not in the starters: you build it.)*
+- [ ] Append-only audit log for security-relevant actions. *(Not in the starters: you build it.)*
 - [ ] Rate limiting on auth and public endpoints. Sensitive parameters are scrubbed from error reports.
+      *(Not in the starters, except Rails' parameter filter.)*
 - [ ] Dependency scanning in the gate (osv-scanner; plus govulncheck / cargo-deny) and image +
       configuration scanning (trivy).
 
@@ -306,7 +316,8 @@ Do all of this before the first feature. Each item is small; skipping it is what
 7. **Cross-module needs** go through the other module's public API (sync) or its integration
    events (async, via the transactional outbox, idempotent consumers), never its internals.
    Side effects that must not be lost (emails, calls to other systems, jobs) go through the outbox,
-   not inline in the business transaction.
+   not inline in the business transaction. (The starters have no outbox yet: build it to the shape in
+   `architecture.md` §4 when the first such side effect appears.)
 8. A significant or contested decision gets an ADR **before** the code.
 9. Gate unfinished work behind a feature flag. A flag is not a permission.
 

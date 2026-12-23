@@ -317,6 +317,10 @@ when = { profile_not = "prototype", arch_cmd_not = "" }
 text = "Fill in AGENTS.md (facts only): what this is, commands, invariants. Write ADR 0002 (stack)."
 
 [[next]]
+when = { lang_not = "none" }
+text = "Not in the starter, yours to build when you need them (SKILL.md Part 2): feature flags, rate limiting, an audit log, an outbox, and request telemetry and tracing."
+
+[[next]]
 when = { lang = "python", framework = "none" }
 text = "uv lock && scripts/install-tools.sh && scripts/check.sh   (commit uv.lock)"
 
