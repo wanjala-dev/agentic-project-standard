@@ -1,0 +1,52 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "__PROJECT_NAME__ API",
+    "version": "0.1.0",
+    "description": "The contract for this service. Change it first, in the same change as the code: requests that don't match it are refused, and the tests fail on any response that doesn't match it."
+  },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "operationId": "healthz",
+        "summary": "Liveness: the process answers",
+        "tags": ["runtime"],
+        "responses": {
+          "200": {
+            "description": "Alive",
+            "content": { "text/plain": { "schema": { "type": "string" } } }
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "operationId": "readyz",
+        "summary": "Readiness: every hard dependency answers",
+        "tags": ["runtime"],
+        "responses": {
+          "200": {
+            "description": "Ready to serve",
+            "content": { "text/plain": { "schema": { "type": "string" } } }
+          },
+          "503": {
+            "description": "A dependency is unavailable",
+            "content": { "text/plain": { "schema": { "type": "string" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": { "type": "string", "description": "A stable code, such as not_found" },
+          "message": { "type": "string" }
+        }
+      }
+    }
+  }
+}

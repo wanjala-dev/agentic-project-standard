@@ -11,10 +11,15 @@
   "dependencies": {
     "@encore.dev/sdk": "2.0.6",
     "express": "5.3.0",
-    "helmet": "9.0.0"
+    "express-openapi-validator": "5.7.1",
+    "helmet": "9.0.0",
+    "swagger-ui-dist": "5.36.0"
   },
   "devDependencies": {
     "@types/express": "5.0.6",
     "@types/node": "26.6.12"
+  },
+  "scarfSettings": {
+    "enabled": false
   }
 }

@@ -2,7 +2,7 @@
 # The single quality gate: git hooks, agents and CI all run this. See scripts/_check_lib.sh for usage.
 . "$(dirname "$0")/_check_lib.sh"
 
-step_install()  { uv sync --locked --quiet; }
+step_install()  { uv sync --locked --quiet && uv run --locked python scripts/swagger_ui.py; }   # + Swagger UI's files, verified
 step_format()   { uv run --locked ruff format --check .; }
 step_lint()     { uv run --locked ruff check .; }
 step_types()    { uv run --locked mypy; }

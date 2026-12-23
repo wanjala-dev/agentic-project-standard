@@ -16,3 +16,8 @@ files = ["pyproject.toml"]
 when = { addons_has = "postgres" }
 regex = '^([[:space:]]*)# ("psycopg\[binary\][^"]*",)  \(postgres add-on\)$'
 with = "${1}${2}"
+
+[[transform]]   # the API contract's title, and the test that checks it
+files = ["config/openapi.json", "tests/test_api_docs.py"]
+replace = "__PROJECT_NAME__"
+with = "${name}"

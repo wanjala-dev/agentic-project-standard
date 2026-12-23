@@ -4,6 +4,37 @@ Projects record the version they were scaffolded from in `.agentic-standard.json
 warns when a project is behind. To upgrade a project: read the entries since its version, re-run the
 scaffold (it never overwrites) and merge the files it lists as skipped, then update the version stamp.
 
+## 0.16.0
+- **Flask, Rails and Encore: an OpenAPI 3 contract and Swagger UI out of the box,** as Django has. Each
+  starter commits its contract as `openapi.json` (`config/` for Flask and Rails, `services/api/` for
+  Encore), titled after the project, and enforces it:
+  - **every request** is checked against it before a route runs: a path it doesn't list is a 404, a body
+    it doesn't allow a 400, as JSON (`{"error": ..., "message": ...}`). Flask uses openapi-core, Rails
+    committee, Encore express-openapi-validator;
+  - **every response in the tests** is checked too, so a response that drifts from the contract fails the
+    gate (Flask `create_app(..., validate_responses=True)`, Encore `createApp({ validateResponses: true })`,
+    Rails committee's response validation in the test environment);
+  - Flask and Rails also test that every route is in the contract and every operation has a route.
+  The app serves the contract at `/api/schema` and Swagger UI at `/api/docs/`, with no CDN and no inline
+  script (the page sends a Content-Security-Policy that allows only its own files; on Encore, helmet's).
+  Swagger UI's files are `swagger-ui-dist` 5.36.0. Encore installs it from npm and keeps it out of the
+  bundle (`build.bundle.external`), so it is in the image; its install analytics (`@scarf/scarf`) are
+  turned off. Flask and Rails fetch it with `scripts/swagger_ui.{py,rb}` (standard library only): the
+  version and the npm registry's SHA-512 integrity are pinned in the script, a mismatch writes nothing,
+  and the image fetches it in a build stage so the runtime image has the files and not the fetching. The
+  copy is gitignored; `scripts/check.sh install` fetches it. Why contract-first, and the alternatives
+  ruled out, are in TOOLS.md.
+- **Upgrading a Flask, Rails or Encore project:** re-run the scaffold and take the new files (the
+  contract, the docs, the fetch script), then merge the skipped ones: Flask `config/app.py`,
+  `pyproject.toml`, `scripts/check.sh`, `Dockerfile`, `tests/test_flask.py`; Rails `config/routes.rb`,
+  `Gemfile`, `scripts/check.sh`, `Dockerfile`, `.dockerignore`; Encore `services/api/app.ts`,
+  `app.test.ts`, `package.json`, `encore.service.json`, `encore.check.txt`. Then describe your own routes in
+  the contract: requests to routes it doesn't list are refused.
+- Self-test `flask`, `ruby`, `encore`: the built image serves Swagger UI with its own JavaScript for the
+  contract at `/api/schema`; a response changed so it no longer matches the contract fails the tests; on
+  Flask and Rails, a tampered integrity pin is refused; on Encore, the image refuses a body the contract
+  doesn't allow.
+
 ## 0.15.1
 - **Fix (`--deploy k8s`): `scripts/k8s.sh deploy` could wait forever on an image k3d never imported.**
   `k3d image import` can fail inside a node (a race with its tools node) and still print "Successfully

@@ -31,15 +31,24 @@ or the Encore Platform, and the CLI runs with telemetry off (`DISABLE_ENCORE_TEL
    (the hosts it answers on: its own URL first, then `"*"` so probes reach it by pod IP) and the CORS
    policy, which is separate: the frontends allowed, never `"*"` (scripts/encore-infra.sh refuses it).
 
+## API contract
+6. **`services/<name>/openapi.json` is the service's contract** (OpenAPI 3), and it changes first, in the
+   same change as the code. `app.ts` checks every request against it (express-openapi-validator) before a
+   route runs: an unlisted path is a 404, a body it doesn't allow a 400. The tests build the app with
+   `createApp({ validateResponses: true })`, so a response that doesn't match the contract is a 500 and
+   fails them. The app serves the contract at `/api/schema` and Swagger UI at `/api/docs/` from
+   `swagger-ui-dist`, which `encore.service.json` keeps out of the bundle (`build.bundle.external`) so its
+   files are in the image. No CDN, and no inline script, so helmet's Content-Security-Policy holds.
+
 ## Data
-6. **One database per service, declared in code** (`new Database('api', { migrations: './migrations' })`).
+7. **One database per service, declared in code** (`new Database('api', { migrations: './migrations' })`).
    Migrations are plain SQL, numbered `<n>_<name>.up.sql`, and never edited once they have run
    anywhere shared. Locally `encore run` applies them; self-hosted, the migrate Job runs golang-migrate
    (same file format) before each rollout.
-7. **Queries live in repositories** (`infrastructure/repositories/`), use Encore's tagged templates
+8. **Queries live in repositories** (`infrastructure/repositories/`), use Encore's tagged templates
    (parameters, never string building), and map rows to domain values at the boundary.
 
 ## Tests
-8. `encore test` runs each service's tests (`node --test`) against fresh, isolated infrastructure.
+9. `encore test` runs each service's tests (`node --test`) against fresh, isolated infrastructure.
    Use cases are tested with fakes for their ports; repositories and routes against the real database.
    `encore check` (the gate's `smoke` step) boots the app and calls it through the gateway.
