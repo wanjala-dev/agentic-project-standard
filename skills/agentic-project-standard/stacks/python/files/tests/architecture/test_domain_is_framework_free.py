@@ -24,7 +24,13 @@ THIRD_PARTY_BANNED = {
     "openai",
     "anthropic",
     "langchain",
+    "langchain_core",
+    "langchain_openai",
+    "langchain_anthropic",
+    "langchain_community",
     "langgraph",
+    "pgvector",
+    "psycopg",
 }
 
 
