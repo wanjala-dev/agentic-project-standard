@@ -1,0 +1,4 @@
+# GitHub Actions pipeline for Python: it runs scripts/check.sh.
+schema = 1
+description = "GitHub Actions: Python"
+tree = "."

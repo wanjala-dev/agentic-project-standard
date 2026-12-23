@@ -1,0 +1,4 @@
+# Claude Code's hooks and settings are part of starter/common; this layer adds nothing.
+schema = 1
+description = "Claude Code (configured by starter/common)"
+tree = ""

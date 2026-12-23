@@ -1,0 +1,4 @@
+# Buildkite pipeline for Django (beside a pinned Postgres; overrides the Python pipeline): it runs scripts/check.sh.
+schema = 1
+description = "Buildkite: Django (beside a pinned Postgres; overrides the Python pipeline)"
+tree = "."

@@ -1,0 +1,4 @@
+# Hook config so Cursor runs the same guard hooks as Claude Code.
+schema = 1
+description = "Cursor hook config"
+tree = "."

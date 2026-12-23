@@ -1,0 +1,4 @@
+# Hook config so Gemini CLI runs the same guard hooks as Claude Code.
+schema = 1
+description = "Gemini CLI hook config"
+tree = "."

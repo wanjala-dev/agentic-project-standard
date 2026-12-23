@@ -82,7 +82,11 @@ func NewCmd(svc *application.Service) *cobra.Command {
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			kitDir, workDir := globals(cmd)
-			c := application.ScaffoldCommand{KitDir: kitDir, WorkDir: workDir, Flags: setFlags(cmd)}
+			engine, _ := cmd.Flags().GetString(flagEngine)
+			if engine != "script" && engine != "go" {
+				return sharedkernel.Usage(fmt.Errorf("--%s must be script or go, not %q", flagEngine, engine))
+			}
+			c := application.ScaffoldCommand{KitDir: kitDir, WorkDir: workDir, Flags: setFlags(cmd), Engine: engine == "go"}
 			if len(args) == 1 {
 				c.Target = args[0]
 			}
@@ -102,8 +106,15 @@ func NewCmd(svc *application.Service) *cobra.Command {
 		}
 	}
 	cmd.MarkFlagsMutuallyExclusive("ddd", "no-ddd")
+	// Preview of the Go engine (the kit embedded in aps, described by manifests); hidden until it
+	// replaces scaffold.sh. See docs/adr/0002-scaffolding-engine-in-go-with-manifests.md.
+	cmd.Flags().String(flagEngine, "script", "scaffold with scaffold.sh (script) or the Go engine (go)")
+	_ = cmd.Flags().MarkHidden(flagEngine) // only fails for an unknown flag
 	return cmd
 }
+
+// flagEngine selects scaffold.sh or the Go engine.
+const flagEngine = "engine"
 
 // setFlags returns the scaffold options the user set, in ScaffoldFlags order.
 func setFlags(cmd *cobra.Command) []application.Flag {

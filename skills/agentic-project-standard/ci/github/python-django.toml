@@ -1,0 +1,4 @@
+# GitHub Actions pipeline for Django (beside a pinned Postgres; overrides the Python pipeline): it runs scripts/check.sh.
+schema = 1
+description = "GitHub Actions: Django (beside a pinned Postgres; overrides the Python pipeline)"
+tree = "."

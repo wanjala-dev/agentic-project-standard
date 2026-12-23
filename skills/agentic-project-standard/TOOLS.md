@@ -57,14 +57,15 @@ Trivy runs as the pinned, checksum-verified CLI (`install-tools.sh`), not as a t
 for the same reason every other tool does: a pinned binary can't change under you.
 
 ## The aps command-line tool (`cli/`)
-Compiled into the `aps` binary; pinned in `cli/go.mod` and `cli/go.sum`. Lint and vulnerability checks
-use golangci-lint and govulncheck at the versions above.
+Compiled into the `aps` binary; pinned in `go.mod` and `go.sum` (at the repository root, so the binary
+can embed the kit). Lint and vulnerability checks use golangci-lint and govulncheck at the versions above.
 
 | Module | Used for | License |
 |---|---|---|
 | [cobra](https://github.com/spf13/cobra) v1.10.2 | Commands, flags, help and shell completion (the library `gh` and `kubectl` use) | Apache-2.0 |
 | [pflag](https://github.com/spf13/pflag) v1.0.9 | POSIX/GNU-style flags (cobra dependency) | BSD-3-Clause |
 | [mousetrap](https://github.com/inconshreveable/mousetrap) v1.1.0 | Windows-only: detects a double-clicked binary (cobra dependency) | Apache-2.0 |
+| [go-toml](https://github.com/pelletier/go-toml) v2.4.3 | Reads the kit's manifests (kit.toml and the layer manifests), rejecting unknown keys | MIT (GitHub's license detector shows "other" because the file starts with a title line; the text is MIT) |
 
 ## Frameworks (Python)
 | Tool | Used for | License |

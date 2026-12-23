@@ -1,0 +1,4 @@
+# GitHub Actions pipeline for no language stack: it runs scripts/check.sh.
+schema = 1
+description = "GitHub Actions: no language stack"
+tree = "."

@@ -1,0 +1,63 @@
+# Single files copied to chosen paths: the agent instructions, the always-on rules, the architecture
+# summary and the ADR template.
+schema = 1
+description = "AGENTS.md, CLAUDE.md, .claude/rules, the architecture summary, the ADR template"
+tree = ""
+files = [
+  { src = "AGENTS.md", dest = "AGENTS.md" },
+  { src = "CLAUDE.md", dest = "CLAUDE.md" },
+  { src = "rules/*.md", dest = ".claude/rules/" },
+  { src = "architecture-summary.md", dest = "docs/architecture/README.md" },
+  { src = "adr.md", dest = "docs/adr/template.md" },
+]
+
+[[transform]]
+files = ["AGENTS.md", ".claude/rules/branching.md"]
+replace = "__AI_ATTRIBUTION__"
+with = "${ai_attribution_text}"
+
+[[transform]]
+files = ["AGENTS.md"]
+replace = "<project name>"
+with = "${name}"
+
+[[transform]]
+files = ["AGENTS.md"]
+replace = "- Profile: <prototype | service | product>."
+with = "- Profile: ${profile}."
+
+[[transform]]
+files = ["AGENTS.md"]
+replace = "<Language + framework + versions, database, queue, frontend, infra target. Link the stack ADR.>"
+with = "Scaffolded as: ${stack_line} (CI: ${ci}, deploy: ${deploy}). <Add versions, database, queue, frontend, infra target; link the stack ADR.>"
+
+[[transform]]   # the DDD docs' line: kept (without its marker) when there are DDD docs, else dropped
+files = ["AGENTS.md"]
+when = { ddd = true }
+replace = " <!--ddd-->"
+with = ""
+
+[[transform]]
+files = ["AGENTS.md"]
+when = { ddd = false }
+drop_lines_containing = "<!--ddd-->"
+
+[[transform]]   # no new-module.sh without a stack, nor with Encore (services are its modules)
+files = ["AGENTS.md"]
+when = { any = [{ lang = "none" }, { framework = "encore" }] }
+drop_lines_containing = "scripts/new-module.sh"
+
+[[transform]]
+files = ["docs/architecture/README.md"]
+replace = "__STANDARD_VERSION__"
+with = "${kit_version}"
+
+[[transform]]
+files = ["docs/architecture/README.md"]
+replace = "__PUBLIC_API__"
+with = "${public_api}"
+
+[[transform]]
+files = ["docs/architecture/README.md"]
+replace = "__ARCH_TESTS__"
+with = "${arch_tests_dir}"

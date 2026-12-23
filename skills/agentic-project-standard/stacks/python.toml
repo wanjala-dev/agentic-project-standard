@@ -1,0 +1,53 @@
+# The Python stack: stacks/python/files is copied whole; RULES.md becomes the path-scoped rule file.
+schema = 1
+description = "Python: uv, ruff, mypy, pytest, import-linter architecture tests, a stdlib HTTP server"
+tree = "files"
+executable = ["scripts/*.sh"]
+
+files = [{ src = "RULES.md", dest = ".claude/rules/python.md" }]
+
+[values]
+public_api = "`<module>/application/{service,commands,queries,events}`"
+arch_tests_dir = "`tests/architecture/`"
+
+[[transform]]   # the Django and Flask pyproject.toml have the same placeholder
+files = ["pyproject.toml"]
+replace = "__PROJECT_NAME__"
+with = "${name}"
+
+[[transform]]   # the ai add-on's dependencies (Django's pyproject.toml marks them "# ai:")
+files = ["pyproject.toml"]
+when = { addons_lacks = "ai" }
+drop_lines_containing = "# ai:"
+
+# --python other than the default: the version pins, and the base image. The pinned digest belongs to the
+# default version's image, so it is dropped rather than run a mismatched base; doctor flags the unpinned
+# FROM until the new one is pinned (the next steps say how).
+[[transform]]
+files = ["pyproject.toml"]
+when = { python_not = "3.14" }
+replace = ">=3.14"
+with = ">=${python}"
+
+[[transform]]
+files = ["pyproject.toml"]
+when = { python_not = "3.14" }
+replace = "py314"
+with = "py${python_nodot}"
+
+[[transform]]
+files = [".python-version"]
+when = { python_not = "3.14" }
+set_content = "${python}\n"
+
+[[transform]]
+files = ["Dockerfile"]
+when = { python_not = "3.14" }
+regex = 'python:3\.14-slim-bookworm@sha256:[0-9a-f]*'
+with = "python:${python}-slim-bookworm"
+
+[[transform]]
+files = ["pyproject.toml"]
+when = { line_length_not = "" }
+replace = "line-length = 120"
+with = "line-length = ${line_length}"

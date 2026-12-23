@@ -1,0 +1,4 @@
+# Renovate, the update bot for every CI system but GitHub (which has Dependabot).
+schema = 1
+description = "Renovate config"
+tree = "."

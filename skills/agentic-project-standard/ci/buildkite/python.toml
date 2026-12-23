@@ -1,0 +1,4 @@
+# Buildkite pipeline for Python: it runs scripts/check.sh.
+schema = 1
+description = "Buildkite: Python"
+tree = "."

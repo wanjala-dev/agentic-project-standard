@@ -1,0 +1,11 @@
+# What every project gets: agent hooks and permission rules, the check/security/install scripts, git
+# hooks, ignore files and the first ADR.
+schema = 1
+description = "Common: Claude Code hooks and permissions, scripts/check.sh and friends, lefthook, ADR 0001"
+tree = "."
+executable = ["scripts/*.sh", ".claude/hooks/*.sh"]
+
+[[transform]]   # the prototype profile has no architecture tests, so no Stop hook to run them
+files = [".claude/settings.json"]
+when = { profile = "prototype" }
+json_delete = "hooks.Stop"

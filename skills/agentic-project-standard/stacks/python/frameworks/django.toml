@@ -1,0 +1,26 @@
+# Django: a runnable service on Postgres, Celery and Valkey, with gunicorn (the _wsgi layer).
+schema = 1
+description = "Django framework: Postgres, Celery, Valkey, Django REST framework and Swagger UI"
+tree = "files"
+executable = ["scripts/*.sh", "manage.py"]
+lang = "python"
+# Replaced by the framework's own server and tests.
+omit = ["components/main.py", "tests/test_main.py"]
+
+# A full service: the django add-on (its rules and migration tests), Postgres, Celery and, unless
+# --no-ai, the ai add-on.
+implies = [
+  { addon = "django" },
+  { addon = "postgres" },
+  { addon = "celery" },
+  { addon = "ai", when = { no_ai = false } },
+]
+
+[[requires]]
+when = { lang_not = ["", "python"] }
+error = "--framework django needs --lang python"
+
+[[transform]]
+files = ["config/settings/base.py", "tests/test_api_docs.py"]
+replace = "__PROJECT_NAME__"
+with = "${name}"

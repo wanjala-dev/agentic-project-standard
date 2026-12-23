@@ -1,0 +1,4 @@
+# GitLab CI pipeline for Django (beside a pinned Postgres; overrides the Python pipeline): it runs scripts/check.sh.
+schema = 1
+description = "GitLab CI: Django (beside a pinned Postgres; overrides the Python pipeline)"
+tree = "."

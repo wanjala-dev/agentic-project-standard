@@ -1,0 +1,4 @@
+# GitLab CI pipeline for no language stack: it runs scripts/check.sh.
+schema = 1
+description = "GitLab CI: no language stack"
+tree = "."

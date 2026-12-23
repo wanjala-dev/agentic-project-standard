@@ -1,0 +1,4 @@
+# GitLab CI pipeline for Python: it runs scripts/check.sh.
+schema = 1
+description = "GitLab CI: Python"
+tree = "."

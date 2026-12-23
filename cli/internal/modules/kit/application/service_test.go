@@ -110,3 +110,43 @@ func TestErrorsAreWrapped(t *testing.T) {
 		t.Errorf("Info = (%+v, %v)", k, err)
 	}
 }
+
+type fakeEngine struct {
+	kitDir, workDir string
+	args            []string
+}
+
+func (f *fakeEngine) Scaffold(_ context.Context, kitDir, workDir string, args []string) int {
+	f.kitDir, f.workDir, f.args = kitDir, workDir, args
+	return 3
+}
+
+type fakeOverride struct {
+	kit Kit
+	ok  bool
+	err error
+}
+
+func (f fakeOverride) Override(string) (Kit, bool, error) { return f.kit, f.ok, f.err }
+
+func TestScaffoldWithTheEngine(t *testing.T) {
+	c := ScaffoldCommand{Engine: true, WorkDir: "/w", Target: "svc", Flags: []Flag{{Name: "lang", Value: "go"}, {Name: "json", Bool: true}}}
+	r := &fakeRunner{}
+	if _, err := NewService(&fakeLocator{kit: testKit}, r).Scaffold(t.Context(), c); !errors.Is(err, ErrNoEngine) {
+		t.Errorf("no engine wired: %v", err)
+	}
+	e := &fakeEngine{}
+	code, err := NewService(&fakeLocator{kit: testKit}, r).WithEngine(e, fakeOverride{}).Scaffold(t.Context(), c)
+	if err != nil || code != 3 || e.kitDir != "" || e.workDir != "/w" || !reflect.DeepEqual(e.args, []string{"--lang", "go", "--json", "svc"}) {
+		t.Errorf("embedded kit: code %d err %v engine %+v", code, err, e)
+	}
+	if _, err := NewService(&fakeLocator{}, r).WithEngine(e, fakeOverride{kit: testKit, ok: true}).Scaffold(t.Context(), c); err != nil || e.kitDir != testKit.Dir {
+		t.Errorf("kit override: %v %q", err, e.kitDir)
+	}
+	if _, err := NewService(&fakeLocator{}, r).WithEngine(e, fakeOverride{err: ErrNotFound}).Scaffold(t.Context(), c); !errors.Is(err, ErrNotFound) {
+		t.Errorf("bad override: %v", err)
+	}
+	if r.got.Script != "" {
+		t.Error("the engine path ran scaffold.sh")
+	}
+}

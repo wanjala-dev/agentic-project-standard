@@ -87,7 +87,7 @@ Then, in the new repo: `scripts/install-tools.sh && scripts/check.sh`. With `--d
 shell completion. It runs the same bash scripts, so the output, files and exit codes are theirs.
 Build it from a checkout (Go 1.27+; no release binaries yet):
 ```bash
-cd agentic-project-standard/cli && go build -o aps ./cmd/aps    # finds the kit from where the binary sits
+cd agentic-project-standard && go build -o aps ./cli/cmd/aps    # finds the kit from where the binary sits
 ./aps new ./svc --lang go --profile product         # = scaffold.sh (every flag, plus --json, --dry-run)
 ./aps doctor ./existing-repo --json                 # = doctor.sh; exit 0 ok, 1 failures, 2 usage
 cd svc && aps check                                 # the project's scripts/check.sh, from any subdirectory
@@ -97,8 +97,14 @@ aps version                                         # CLI version and the kit it
 source <(aps completion bash)                       # also zsh, fish, powershell
 ```
 The kit is found from `--kit <dir>`, then `$APS_KIT_DIR`, then the directories above the binary.
-`aps check` and `aps add module` need only the project. Why it wraps the scripts rather than replacing
-them: [docs/adr/0001-aps-cli-wraps-the-kit-scripts.md](docs/adr/0001-aps-cli-wraps-the-kit-scripts.md).
+`aps check` and `aps add module` need only the project. On a terminal, `aps`, `aps --help` and
+`aps version` show a small ASCII banner; never with `--json`, when piped, in CI, or with `NO_COLOR` or
+`APS_NO_BANNER` set.
+
+Scaffolding is moving into Go: the kit is described by TOML manifests (`kit.toml`, and a `<layer>.toml`
+beside each layer) and embedded in the binary. Preview it with `aps new --engine go` (Python and
+`--lang none` so far; it writes what scaffold.sh writes, which the self-test proves). Design and plan:
+[docs/adr/0002-scaffolding-engine-in-go-with-manifests.md](docs/adr/0002-scaffolding-engine-in-go-with-manifests.md).
 
 ## What makes it agentic
 

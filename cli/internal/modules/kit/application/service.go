@@ -32,6 +32,18 @@ type ScriptRunner interface {
 	Run(ctx context.Context, inv sharedkernel.Invocation) (int, error)
 }
 
+// Engine is the Go scaffolding engine (the scaffolding module), run with scaffold.sh's command line.
+// kitDir "" means the kit embedded in the binary.
+type Engine interface {
+	Scaffold(ctx context.Context, kitDir, workDir string, args []string) int
+}
+
+// OverrideLocator finds a kit only when one was asked for (--kit or $APS_KIT_DIR); ok is false when
+// neither is set, so the engine uses its embedded kit instead of looking beside the binary.
+type OverrideLocator interface {
+	Override(explicit string) (k Kit, ok bool, err error)
+}
+
 // Flag is one scaffold.sh option the user set. Bool options have no value.
 type Flag struct {
 	Name  string
@@ -45,6 +57,7 @@ type ScaffoldCommand struct {
 	WorkDir string // directory to run in ("" = current); a relative Target is relative to it
 	Target  string // project directory, "" for scaffold.sh's interactive mode
 	Flags   []Flag // in the order to pass them
+	Engine  bool   // run the Go engine instead of scaffold.sh (preview, until the engine replaces it)
 }
 
 // DoctorCommand asks for a doctor.sh run.
@@ -57,19 +70,50 @@ type DoctorCommand struct {
 
 // Service runs the kit's use cases.
 type Service struct {
-	locator Locator
-	runner  ScriptRunner
+	locator   Locator
+	runner    ScriptRunner
+	engine    Engine
+	overrides OverrideLocator
 }
 
 // NewService wires the use cases to their ports.
 func NewService(l Locator, r ScriptRunner) *Service { return &Service{locator: l, runner: r} }
 
+// WithEngine adds the Go scaffolding engine, for ScaffoldCommand.Engine.
+func (s *Service) WithEngine(e Engine, o OverrideLocator) *Service {
+	s.engine, s.overrides = e, o
+	return s
+}
+
+// ErrNoEngine means the engine was asked for but isn't wired in.
+var ErrNoEngine = errors.New("the Go scaffolding engine is not available in this build")
+
 // Scaffold runs scaffold.sh with the requested options and returns its exit code.
 func (s *Service) Scaffold(ctx context.Context, c ScaffoldCommand) (int, error) {
+	args := scaffoldArgs(c)
+	if c.Engine {
+		if s.engine == nil || s.overrides == nil {
+			return 0, ErrNoEngine
+		}
+		k, ok, err := s.overrides.Override(c.KitDir)
+		if err != nil {
+			return 0, fmt.Errorf("locating the kit: %w", err)
+		}
+		dir := ""
+		if ok {
+			dir = k.Dir
+		}
+		return s.engine.Scaffold(ctx, dir, c.WorkDir, args), nil
+	}
 	k, err := s.locator.Locate(c.KitDir)
 	if err != nil {
 		return 0, fmt.Errorf("locating the kit: %w", err)
 	}
+	return s.exec(ctx, k, "scaffold.sh", c.WorkDir, args)
+}
+
+// scaffoldArgs is scaffold.sh's command line for a scaffold command.
+func scaffoldArgs(c ScaffoldCommand) []string {
 	args := make([]string, 0, 2*len(c.Flags)+1)
 	for _, f := range c.Flags {
 		if f.Bool {
@@ -81,7 +125,7 @@ func (s *Service) Scaffold(ctx context.Context, c ScaffoldCommand) (int, error) 
 	if c.Target != "" {
 		args = append(args, c.Target)
 	}
-	return s.exec(ctx, k, "scaffold.sh", c.WorkDir, args)
+	return args
 }
 
 // Doctor runs doctor.sh and returns its exit code (0 no failures, 1 failures, 2 usage).

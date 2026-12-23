@@ -28,10 +28,13 @@ type ctx struct {
 func load(t *testing.T) ctx {
 	t.Helper()
 	root := repoRoot(t)
-	goModule, err := ModuleName(root)
+	// go.mod is at the repository root (so the binary can embed the kit), one level above cli/:
+	// the CLI's import path is the module path plus "/cli".
+	goModule, err := ModuleName(filepath.Dir(root))
 	if err != nil {
 		t.Fatalf("reading go.mod: %v", err)
 	}
+	goModule += "/" + filepath.Base(root)
 	modules, err := Modules(root)
 	if err != nil {
 		t.Fatalf("listing internal/modules: %v", err)

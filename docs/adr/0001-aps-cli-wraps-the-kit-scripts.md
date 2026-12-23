@@ -1,6 +1,7 @@
 # 0001. The aps CLI wraps the kit's scripts and finds a kit checkout
 
-- Status: accepted (v0.10.0, preview)
+- Status: superseded by [0002](0002-scaffolding-engine-in-go-with-manifests.md) for `aps new` and
+  `aps doctor` (v0.10.0, preview). `aps check` and `aps add module` still work as described here.
 - Date: 2026-12-22
 
 ## Context

@@ -1,0 +1,5 @@
+# The postgres add-on (any language): a local database in compose.yml, and its rules.
+schema = 1
+description = "Postgres: local database (compose.yml) and rules"
+tree = "files"
+files = [{ src = "RULES.md", dest = ".claude/rules/postgres.md" }]

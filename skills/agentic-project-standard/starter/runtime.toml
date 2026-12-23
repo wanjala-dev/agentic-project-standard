@@ -1,0 +1,4 @@
+# The runtime contract every language stack's image follows.
+schema = 1
+description = "The runtime contract (docs/runbooks/runtime.md)"
+tree = "."

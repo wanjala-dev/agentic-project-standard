@@ -1,0 +1,4 @@
+# --deploy k8s with Postgres: an in-cluster database for the local overlay.
+schema = 1
+description = "Kubernetes + Postgres: local in-cluster database component"
+tree = "."

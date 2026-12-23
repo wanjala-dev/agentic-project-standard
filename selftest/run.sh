@@ -7,8 +7,8 @@
 # core     = scaffold options + agent hooks (needs git, jq)
 # security = pinned installer, secret scan, vulnerable-dependency scan, git commit hook (needs network)
 # django   = --framework django against real Postgres (pgvector) and Valkey containers (needs docker)
-# cli      = the aps command (cli/): lint, unit tests, and aps new/doctor/check/add module against the
-#            real scripts (needs go >= 1.21, jq and network)
+# cli      = the aps command (cli/): lint, unit tests, the Go scaffolding engine's parity with scaffold.sh,
+#            and aps new/doctor/check/add module against the real scripts (needs go >= 1.21, jq and network)
 # iac      = --iac opentofu: the gate on a clean scaffold, and every planted policy mistake caught
 #            (keyless; needs curl, python3, jq and network; never touches a cloud account)
 # deploy   = --deploy k8s on a throwaway k3d cluster: phased deploy, NetworkPolicy and Pod Security
@@ -880,27 +880,38 @@ section_cli() {
   if [ -z "$gv" ] || [ "$gv" -lt 21 ] 2>/dev/null; then
     skip "cli ($(go env GOVERSION 2>/dev/null) can't fetch the pinned toolchain; needs Go >= 1.21)"; return
   fi
-  local c="$here/cli" bin="$tmp/cli-bin/aps" p="$tmp/cli" tools="$tmp/cli-tools" kitv d
+  # go.mod is at the repository root (so aps can embed the kit); the CLI's packages are ./cli/... and the
+  # root package that embeds the kit.
+  local bin="$tmp/cli-bin/aps" p="$tmp/cli" tools="$tmp/cli-tools" kitv d pkgs="./cli/... ."
   kitv="$(cat "$here/skills/agentic-project-standard/VERSION")"
-  cd "$c" || return
+  cd "$here" || return
   info "$(go version)"
   # The same checks the Go stack's gate runs, with the tool versions pinned in install-tools.sh.
   quiet go mod tidy -diff && ok "go.mod and go.sum are tidy" || { bad "go mod tidy -diff"; show_log; }
-  quiet go vet ./... && ok "go vet" || { bad "go vet"; show_log; }
+  # shellcheck disable=SC2086 # pkgs is a list of package patterns
+  quiet go vet $pkgs && ok "go vet" || { bad "go vet"; show_log; }
   local pin_lint pin_vuln
   pin_lint=$(sed -n 's/^GOLANGCI=//p' "$here/skills/agentic-project-standard/starter/common/scripts/install-tools.sh")
   pin_vuln=$(sed -n 's/^GOVULNCHECK=//p' "$here/skills/agentic-project-standard/starter/common/scripts/install-tools.sh")
   if GOBIN="$tools" quiet go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$pin_lint" \
      && GOBIN="$tools" quiet go install "golang.org/x/vuln/cmd/govulncheck@$pin_vuln"; then
-    quiet "$tools/golangci-lint" run ./... && ok "golangci-lint $pin_lint (the Go stack's config, gofumpt included)" || { bad "golangci-lint"; show_log; }
-    quiet "$tools/govulncheck" ./... && ok "govulncheck $pin_vuln: no reachable vulnerabilities" || { bad "govulncheck"; show_log; }
+    # shellcheck disable=SC2086
+    quiet "$tools/golangci-lint" run $pkgs && ok "golangci-lint $pin_lint (the Go stack's config, gofumpt included)" || { bad "golangci-lint"; show_log; }
+    # shellcheck disable=SC2086
+    quiet "$tools/govulncheck" $pkgs && ok "govulncheck $pin_vuln: no reachable vulnerabilities" || { bad "govulncheck"; show_log; }
   else bad "installing golangci-lint $pin_lint and govulncheck $pin_vuln"; show_log; fi
-  if quiet go test -race -count=1 -coverprofile="$tmp/cli-cover.out" -coverpkg=./internal/modules/... ./...; then
+  # shellcheck disable=SC2086
+  if quiet go test -race -count=1 -coverprofile="$tmp/cli-cover.out" -coverpkg=./cli/internal/modules/... $pkgs; then
     local total; total=$(go tool cover -func="$tmp/cli-cover.out" | awk '/^total:/ {gsub("%","",$3); print $3}')
     awk -v t="$total" 'BEGIN { exit (t + 0 >= 80) ? 0 : 1 }' && ok "unit and architecture tests pass with -race; coverage of internal/modules ${total}% (floor 80%)" || bad "coverage ${total}% is below the 80% floor"
   else bad "go test"; show_log; fi
-  quiet go build -o "$bin" ./cmd/aps && ok "builds the aps binary" || { bad "go build"; show_log; cd "$here" || return; return; }
-  cd "$here" || return
+  # The Go engine against scaffold.sh: every pair of supported choices (a covering array), the fixed cases
+  # (existing files, interactive, legacy forms, every rejection), re-scaffolding, and the scaffold.sh bugs
+  # the engine fixes. Trees (paths, bytes, modes, empty directories), skipped lists, reports, exit codes.
+  if APS_PARITY=1 quiet go test -count=1 -v -run 'TestParity' ./cli/internal/modules/scaffolding/; then
+    ok "the Go engine matches scaffold.sh: $(grep -o '[0-9]* option sets cover every pair' "$tmp/last.log"), plus $(grep -c -- '^    --- PASS: TestParityCases/' "$tmp/last.log") fixed cases"
+  else bad "engine parity with scaffold.sh"; grep -E -- '--- FAIL|differs|only in|exit code|report' "$tmp/last.log" | head -40 | sed 's/^/        /'; fi
+  quiet go build -o "$bin" ./cli/cmd/aps && ok "builds the aps binary" || { bad "go build"; show_log; return; }
 
   echo "== cli: finding the kit"
   local v; v=$(cd "$tmp" && env -u APS_KIT_DIR "$bin" version --json)
@@ -913,6 +924,13 @@ section_cli() {
   v=$(cd "$tmp" && APS_KIT_DIR="$here" "$tmp/rel/bin/aps" --kit "$here/skills/agentic-project-standard" version --json)
   [ "$(jq -r '.kit_source' <<<"$v")" = flag ] && ok "--kit beats \$APS_KIT_DIR beats the binary's location" || bad "precedence: $v"
   export APS_KIT_DIR="$here"
+
+  # The binary carries its kit: copied away from any checkout, with no kit to find, --engine go still scaffolds.
+  mkdir -p "$tmp/lonely" && cp "$bin" "$tmp/lonely/aps"
+  if (cd "$tmp/lonely" && env -u APS_KIT_DIR ./aps new --engine go --framework flask --addons postgres --ci gitlab "$p/embedded" >/dev/null 2>&1) \
+     && [ -f "$p/embedded/config/readiness.py" ] && [ "$(jq -r .template.source "$p/embedded/.agentic-standard.json")" = embedded ]; then
+    ok "the aps binary scaffolds from the kit embedded in it (no checkout needed)"
+  else bad "scaffolding from the embedded kit"; fi
 
   echo "== cli: aps new is scaffold.sh"
   local i=0 opts same=true
