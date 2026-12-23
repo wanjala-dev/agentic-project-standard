@@ -7,12 +7,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// bannerArt is "aps" in plain ASCII (no box-drawing, no emoji), so it renders in any terminal.
-const bannerArt = `   __ _  _ __   ___
-  / _' || '_ \ / __|
- | (_| || |_) |\__ \
-  \__,_|| .__/ |___/
-        |_|
+// bannerArt is the owl and "aps" in plain ASCII (no box-drawing, no emoji), so it renders in any terminal.
+const bannerArt = `  ,_,        __ _  _ __   ___
+ (O,O)      / _' || '_ \ / __|
+ (   )     | (_| || |_) |\__ \
+ -"-"-      \__,_|| .__/ |___/
+                  |_|
 `
 
 // tagline is the one line under the art.
