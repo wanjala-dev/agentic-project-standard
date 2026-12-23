@@ -325,7 +325,15 @@ EOF
   fi
 
   chmod +x "$target"/.claude/hooks/*.sh "$target"/scripts/*.sh 2>/dev/null || true
-  [ -d "$target/.git" ] || git -C "$target" init -q -b main
+  # Only initialize a repo when the target isn't already inside one. A worktree's .git is a file, and a
+  # subdirectory of a repo has none at all: `git init` there would re-initialize the shared repository
+  # (rewriting core settings in the main repo's .git/config) or nest a second repo inside the first.
+  if git -C "$target" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    git_note="already inside a git work tree ($(git -C "$target" rev-parse --show-toplevel)): git init skipped"
+  else
+    git -C "$target" init -q -b main
+    git_note="initialized a git repository on main"
+  fi
 fi
 
 # ---- report --------------------------------------------------------------------------------
@@ -367,15 +375,16 @@ esac
 if $json; then
   jstr() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
   jarr() { local out="" x; for x in "$@"; do out="$out${out:+, }\"$(jstr "$x")\""; done; printf '[%s]' "$out"; }
-  printf '{"name": "%s", "version": "%s", "target": "%s", "lang": "%s", "framework": "%s", "addons": %s, "profile": "%s", "ci": "%s", "deploy": "%s", "ddd": %s, "agents": %s, "dry_run": %s, "copied": %s, "skipped": %s, "next": %s}\n' \
+  printf '{"name": "%s", "version": "%s", "target": "%s", "lang": "%s", "framework": "%s", "addons": %s, "profile": "%s", "ci": "%s", "deploy": "%s", "ddd": %s, "agents": %s, "dry_run": %s, "git": "%s", "copied": %s, "skipped": %s, "next": %s}\n' \
     "$(jstr "$name")" "$version" "$(jstr "$target")" "$lang" "$framework" "$(jarr ${addon_list[@]+"${addon_list[@]}"})" "$profile" "$ci" "$deploy" "$ddd" \
-    "$(jarr ${agent_list[@]+"${agent_list[@]}"})" "$dry" "$(jarr ${copied[@]+"${copied[@]}"})" "$(jarr ${skipped[@]+"${skipped[@]}"})" "$(jarr "${next[@]}")"
+    "$(jarr ${agent_list[@]+"${agent_list[@]}"})" "$dry" "$(jstr "${git_note:-}")" "$(jarr ${copied[@]+"${copied[@]}"})" "$(jarr ${skipped[@]+"${skipped[@]}"})" "$(jarr "${next[@]}")"
   exit 0
 fi
 
 $dry && echo "DRY RUN: nothing written."
 echo "Scaffolded '$name' ($stack_line, $profile, ci: $ci, deploy: $deploy) into $target"
 echo "  copied:  ${#copied[@]} files"
+[ -n "${git_note:-}" ] && echo "  git:     $git_note"
 [ "${#implied[@]}" -gt 0 ] && echo "  added for $framework: ${implied[*]} (a $framework service needs them)"
 if [ "${#skipped[@]}" -gt 0 ]; then
   echo "  SKIPPED (already exist, merge by hand):"
