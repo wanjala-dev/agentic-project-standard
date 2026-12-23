@@ -4,6 +4,24 @@ Projects record the version they were scaffolded from in `.agentic-standard.json
 warns when a project is behind. To upgrade a project: read the entries since its version, re-run the
 scaffold (it never overwrites) and merge the files it lists as skipped, then update the version stamp.
 
+## 0.6.2
+- **Fix (Django): ORM models now live where architecture.md §3 says,** in one Django app per module at
+  `infrastructure/persistence/<module>/` (as a modular monolith with Django needs), instead of inside the
+  module. Every folder there with an `apps.py` is installed automatically. The `identity` starter shows
+  the whole pattern: entity in `domain/model/`, port in `application/ports/`, repository in
+  `infrastructure/repositories/` mapping rows to entities, unit tests with a fake and integration tests
+  against Postgres. `scripts/new-module.sh <name> --persistence` adds a module's ORM app.
+- **New architecture tests (Django):** only a module's own infrastructure imports its models; domain,
+  application and api code never do; no module imports another's models; persistence apps import no
+  module code; each app's label is its folder name.
+- **The layout test now enforces architecture.md §3 one level deeper** (what may sit inside
+  `application/`, `domain/`, `infrastructure/`, `tests/`). Celery task modules belong in `workers/`.
+  `architecture.md` §3 gains `mappers/` (API serializers), which the rules already used.
+- **So it can't drift again:** `selftest/layout_matches_architecture.py` parses §3 from
+  architecture.md and fails when any stack's layout test disagrees with it, or when a scaffolded starter
+  (python, django, flask, and `new-module` output) puts a file where §3 has no place for it. It flags the
+  v0.6.1 Django scaffold.
+
 ## 0.6.1
 - **Fix: the scaffold no longer runs `git init` inside an existing repository.** It used to check for a
   `.git` directory, but a worktree's `.git` is a file, so re-scaffolding a worktree ran `git init` there,

@@ -16,7 +16,7 @@ from celery.signals import setup_logging
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.local")
 
 TASK_MODULES: list[str] = [
-    # "components.billing.infrastructure.tasks",
+    # "components.billing.workers.tasks",   # queue entry points live in workers/ (architecture.md §3)
 ]
 
 LIVENESS_FILE = "/tmp/celery-worker-alive"  # noqa: S108 - /tmp is the pod's emptyDir
