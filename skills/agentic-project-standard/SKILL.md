@@ -71,6 +71,7 @@ scaffold.sh --lang rust --profile product ./engine
 scaffold.sh --lang go --addons postgres --deploy k8s ./svc   # + Kustomize manifests and a local k3d cluster
 scaffold.sh --framework django --deploy k8s ./svc             # Django + DRF + Celery + Valkey + Postgres
 scaffold.sh --framework flask --addons postgres ./api
+scaffold.sh --framework encore --deploy k8s ./svc             # Encore v2 (TypeScript), self-hosted
 scaffold.sh --lang none ./anything            # common kit only
 scaffold.sh --lang go --json --dry-run ./svc  # machine-readable plan, nothing written
 ```
@@ -83,7 +84,7 @@ are listed as skipped, to merge by hand), records the choices in `AGENTS.md` and
 | Option | Choices (default first) |
 |---|---|
 | `--lang` | python, typescript, go, rust, none |
-| `--framework` | none, django, flask (python): a runnable app on the framework. django brings postgres + celery |
+| `--framework` | none, django, flask (python); encore (typescript): a runnable app on the framework. django brings postgres + celery |
 | `--addons` | celery (python); postgres (any). `django` is kept as an alias for `--framework django` |
 | `--profile` | service, prototype, product |
 | `--ci` | github, gitlab, buildkite, none |
@@ -130,6 +131,7 @@ the cluster, registry and secret manager are the owner's choice.
 |---|---|
 | **django** | A runnable service laid out per architecture.md §3: modules in `components/`, ORM models in `infrastructure/persistence/<module>/` (installed automatically), settings per environment (`config/settings/{base,local,dev,test,prod}.py`), custom user model with a domain entity + repository, DRF + OpenAPI (deny by default), Celery worker + beat on Valkey, Django cache, S3-or-disk storage, Postgres full-text search, gunicorn, health checks that survive Kubernetes probes, `requirements/` generated from `uv.lock`; gate adds `makemigrations --check`, `check --deploy` and migration-safety tests; tests run on real Postgres (compose.yml) |
 | **flask** | App factory, env settings, health + readiness checks (Postgres with the add-on), gunicorn, `requirements/` |
+| **encore** | Encore v2, **self-hosted only** (never Encore Cloud; telemetry off): an `api` service (Express) with a §3 module over Encore's Postgres, a public gateway that exposes only listed routes, `encore test` with coverage and `encore check` in the gate, a distroless Node 26 image and a golang-migrate migrations image (0 findings), infra configs generated from the code and committed so route changes are reviewed |
 
 | Add-on | Gives you |
 |---|---|

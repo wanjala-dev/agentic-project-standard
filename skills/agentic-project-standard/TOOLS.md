@@ -75,6 +75,19 @@ and AGPL as an option since 8.0). Valkey is the Linux Foundation fork of the las
 speaks the same protocol, so redis-py, Celery and Django's Redis cache work unchanged. In production any
 Redis-compatible service works (a managed Valkey or Redis).
 
+## Frameworks (TypeScript)
+| Tool | Used for | License |
+|---|---|---|
+| [Encore](https://github.com/encoredev/encore) CLI and `@encore.dev/sdk` | Infrastructure from code, local runs, tests, image builds | MPL-2.0 (file-level copyleft: applies to Encore's own files if you modify them, not to your code) |
+| Express, helmet | Web framework, security headers | MIT |
+| [golang-migrate](https://github.com/golang-migrate/migrate) | Applies Encore's SQL migrations when self-hosted (built from source with only the Postgres driver) | MIT |
+| distroless Node 26 (`gcr.io/distroless/nodejs26-debian13`) | Runtime base image for Encore services | Apache-2.0 |
+
+**Encore without Encore Cloud.** The CLI and SDK are open source and run with no account. This standard
+never uses Encore Cloud or the Encore Platform (both paid services): images are built with
+`encore build docker` and deployed by you. The CLI collects usage telemetry by default; every script here
+sets `DISABLE_ENCORE_TELEMETRY=1`, as Encore's docs describe.
+
 ## Update bots
 | Tool | Where | License |
 |---|---|---|

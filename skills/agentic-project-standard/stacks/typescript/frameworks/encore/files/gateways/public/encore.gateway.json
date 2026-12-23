@@ -1,0 +1,9 @@
+{
+  "$schema": "https://encore.dev/schemas/gateway.schema.json",
+  "name": "public",
+  "expose": [
+    { "service": "api", "path": "/api/{*rest}" },
+    { "service": "api", "path": "/healthz" },
+    { "service": "api", "path": "/readyz" }
+  ]
+}

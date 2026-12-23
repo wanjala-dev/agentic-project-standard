@@ -48,9 +48,14 @@ deploy() {
   exists || { echo "k8s: cluster $CLUSTER not found; run scripts/k8s.sh up" >&2; exit 1; }
   local tag rendered
   tag="local-$(git rev-parse --short HEAD 2>/dev/null || echo nogit)-$(date +%s)"
-  IMAGE="$APP:$tag" scripts/container.sh build
-  k3d image import "$APP:$tag" -c "$CLUSTER"
-  rendered=$(kubectl kustomize "$OVERLAY" | sed "s#image: $APP:dev\$#image: $APP:$tag#")
+  if [ -x scripts/encore-infra.sh ]; then   # Encore: the infra config must match the code being deployed
+    IMAGE="$APP:$tag" scripts/container.sh build && scripts/encore-infra.sh --check || exit 1
+    k3d image import "$APP:$tag" "$APP-migrate:$tag" -c "$CLUSTER"
+  else
+    IMAGE="$APP:$tag" scripts/container.sh build
+    k3d image import "$APP:$tag" -c "$CLUSTER"
+  fi
+  rendered=$(kubectl kustomize "$OVERLAY" | sed -e "s#image: $APP:dev\$#image: $APP:$tag#" -e "s#image: $APP-migrate:dev\$#image: $APP-migrate:$tag#")
   grep -q "image: $APP:$tag" <<<"$rendered" || { echo "k8s: image tag substitution failed" >&2; exit 1; }
   apply() { printf '%s\n' "$rendered" | kubectl --context "$CTX" apply -f - "$@"; }
 

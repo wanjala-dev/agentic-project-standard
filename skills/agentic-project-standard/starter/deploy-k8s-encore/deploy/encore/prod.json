@@ -1,0 +1,12 @@
+{
+  "metadata": { "env_name": "prod", "env_type": "production" },
+  "sql_servers": [
+    {
+      "host": "db.example.internal:5432",
+      "databases": {
+        "api": { "name": "app", "username": "app", "password": { "$env": "DATABASE_PASSWORD" }, "max_connections": 20 }
+      }
+    }
+  ],
+  "gateways": { "public": { "origins": ["https://app.example.com"] } }
+}

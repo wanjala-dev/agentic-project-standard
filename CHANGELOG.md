@@ -4,6 +4,30 @@ Projects record the version they were scaffolded from in `.agentic-standard.json
 warns when a project is behind. To upgrade a project: read the entries since its version, re-run the
 scaffold (it never overwrites) and merge the files it lists as skipped, then update the version stamp.
 
+## 0.7.0
+- **`--framework encore` (TypeScript): Encore v2, self-hosted only.** No Encore Cloud or Encore
+  Platform; every script runs the CLI with telemetry off. The starter is an `api` service (Express) with
+  a `notes` module laid out per architecture.md §3 over Encore's Postgres, and a public gateway that
+  exposes only the routes it lists (`/api/*`, `/healthz`, `/readyz`).
+- **Gate:** format, lint, types, architecture tests per service (plus: no service imports another),
+  `encore test` with an 80% coverage floor, `encore check` (boots the app and calls it through the
+  gateway), security, iac, and image.
+- **Images:** the service image on distroless Node 26 (`encore build docker --native`), and a
+  migrations image with golang-migrate built from source with only the Postgres driver. Both have no
+  fixable HIGH/CRITICAL findings; the official golang-migrate and Encore default images had about 40 each.
+- **Self-hosting config:** `scripts/encore-infra.sh` generates each environment's infra config from the
+  code plus `deploy/encore/<env>.json`, and the committed result is checked by the gate, so every newly
+  public route shows up in review. It refuses `"*"` and empty CORS origins.
+- **`--deploy k8s`** for Encore: a ConfigMap with the infra config, a migrate Job on the migrations image,
+  and more memory for Encore's supervisor (measured).
+- **Encore CLI** pinned and checksum-verified in `install-tools.sh` (installed automatically in an Encore
+  app). Its Linux build needs glibc 2.39+ (Debian 13, Ubuntu 24.04); its local Postgres won't run as root.
+- **Fix (TypeScript + `--deploy k8s`):** Prettier no longer reformats the Kubernetes manifests, which made
+  the format step fail.
+- **TypeScript stack:** the architecture tests can target another modules directory
+  (`ARCH_MODULES_DIR`); `node:test` calls are known-safe for `no-floating-promises`.
+- **Local Postgres** URL gains `?sslmode=disable` for drivers that default to TLS.
+
 ## 0.6.2
 - **Fix (Django): ORM models now live where architecture.md §3 says,** in one Django app per module at
   `infrastructure/persistence/<module>/` (as a modular monolith with Django needs), instead of inside the

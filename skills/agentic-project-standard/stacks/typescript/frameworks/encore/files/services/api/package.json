@@ -1,0 +1,20 @@
+{
+  "name": "api",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "test": "mkdir -p \"${ENCORE_TEST_REPORT_DIR:=.test-report}\" && node --test --experimental-test-coverage --test-coverage-exclude=\"**/*.test.ts\" --test-coverage-exclude=\"**/node_modules/**\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=\"$ENCORE_TEST_REPORT_DIR/junit.xml\" --test-reporter=lcov --test-reporter-destination=\"$ENCORE_TEST_REPORT_DIR/coverage.lcov\" \"**/*.test.ts\""
+  },
+  "dependencies": {
+    "@encore.dev/sdk": "2.0.6",
+    "express": "5.3.0",
+    "helmet": "9.0.0"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "26.6.12"
+  }
+}

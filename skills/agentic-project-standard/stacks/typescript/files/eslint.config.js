@@ -16,7 +16,15 @@ export default tseslint.config(
     rules: {
       // Fail loud: no swallowed errors, no floating promises.
       'no-empty': ['error', { allowEmptyCatch: false }],
-      '@typescript-eslint/no-floating-promises': 'error',
+      // node:test's test/describe return promises the runner itself awaits.
+      '@typescript-eslint/no-floating-promises': [
+        'error',
+        {
+          allowForKnownSafeCalls: [
+            { from: 'package', package: 'node:test', name: ['test', 'it', 'describe', 'suite'] },
+          ],
+        },
+      ],
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/consistent-type-imports': 'error',
     },

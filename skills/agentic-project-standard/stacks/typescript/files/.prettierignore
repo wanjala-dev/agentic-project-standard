@@ -14,3 +14,8 @@ package-lock.json
 .codex
 .cursor
 .gemini
+# Kubernetes manifests and Encore env files keep the layout they ship with.
+deploy
+# Encore local state and test reports.
+.encore
+.test-report

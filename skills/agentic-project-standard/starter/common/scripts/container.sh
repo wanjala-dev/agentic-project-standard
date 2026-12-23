@@ -15,6 +15,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$PWD/.tools/bin:$PATH"
 IMAGE="${IMAGE:-__K8S_NAME__:dev}"
+MIGRATE_IMAGE="${MIGRATE_IMAGE:-${IMAGE%:*}-migrate:${IMAGE##*:}}"   # Encore apps: the migrations image
+export DISABLE_ENCORE_TELEMETRY=1
 SEVERITY="${TRIVY_SEVERITY:-HIGH,CRITICAL}"
 need() { command -v "$1" >/dev/null 2>&1 || { echo "container: '$1' not found. Run scripts/install-tools.sh ${2:-$1}" >&2; exit 2; }; }
 
@@ -25,23 +27,44 @@ docker_ready() {
   return 1
 }
 
+is_encore() { [ -f encore.app.json ]; }
+has_image() { [ -f Dockerfile ] || is_encore; }
+
 build() {
-  [ -f Dockerfile ] || { echo "    no Dockerfile: nothing to build"; return 0; }
+  has_image || { echo "    no Dockerfile: nothing to build"; return 0; }
   docker_ready || return 0
-  docker build --pull -t "$IMAGE" .
+  if is_encore; then
+    # Encore builds the service image itself (on the base image in encore.service.json), and writes the
+    # build metadata: migrations and what infra configs are generated from (scripts/encore-infra.sh).
+    need encore encore
+    rm -rf .encore/build && encore build docker --native --tag "$IMAGE" --metadata-out .encore/build/meta
+    docker build --pull -q -f migrations.Dockerfile -t "$MIGRATE_IMAGE" . >/dev/null
+    echo "    built $IMAGE and $MIGRATE_IMAGE"
+  else
+    docker build --pull -t "$IMAGE" .
+  fi
 }
 
 scan() {
-  [ -f Dockerfile ] || { echo "    no Dockerfile: no image to scan"; return 0; }
+  has_image || { echo "    no Dockerfile: no image to scan"; return 0; }
   docker_ready || return 0
   need trivy
-  docker build --pull -q -t "$IMAGE" . >/dev/null
-  trivy image --quiet --exit-code 1 --severity "$SEVERITY" --ignore-unfixed "$IMAGE"
+  if is_encore; then
+    build >/dev/null || return 1
+    trivy image --quiet --exit-code 1 --severity "$SEVERITY" --ignore-unfixed "$IMAGE" || return 1
+    trivy image --quiet --exit-code 1 --severity "$SEVERITY" --ignore-unfixed "$MIGRATE_IMAGE" || return 1
+    # The committed infra configs must match the routes and gateways the code now declares.
+    if [ -x scripts/encore-infra.sh ]; then scripts/encore-infra.sh --check; fi
+  else
+    docker build --pull -q -t "$IMAGE" . >/dev/null
+    trivy image --quiet --exit-code 1 --severity "$SEVERITY" --ignore-unfixed "$IMAGE"
+  fi
 }
 
 lint() {
   local targets=()
   [ -f Dockerfile ] && targets+=(Dockerfile)
+  [ -f migrations.Dockerfile ] && targets+=(migrations.Dockerfile)
   RENDERED=$(mktemp -d); trap 'rm -rf "$RENDERED"' EXIT
   local tmp="$RENDERED"
   if [ -d deploy/k8s/overlays ]; then
