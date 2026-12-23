@@ -124,6 +124,7 @@ Rules:
         adapters/         # external services, anti-corruption layers
         outbox/           # (if this module publishes events)
     api/                  # HTTP: one controller module + one routes module
+    mappers/              # (optional) API serializers: DTO <-> wire format, no queries
     cli/
     workers/              # scheduled/queue entry points: thin
     tests/

@@ -127,6 +127,21 @@ section_core() {
   scaffold --lang python --python 3.13 "$p/py313"
   grep -q '^FROM python:3.13-slim-bookworm$' "$p/py313/Dockerfile" && [ "$("$here/doctor.sh" --json "$p/py313" | jq -r '.checks[] | select(.id == "images-pinned") | .status')" = warn ]     && ok "--python 3.13 drops the 3.14 digest and doctor flags the unpinned base until it's re-pinned" || bad "--python base image handling"
 
+  # architecture.md §3 is the single source of the module layout: the layout tests of every stack and
+  # every scaffolded starter module must match it (selftest/layout_matches_architecture.py).
+  local L="python3 $here/selftest/layout_matches_architecture.py $here/skills/agentic-project-standard"
+  quiet $L && ok "every stack's layout test matches architecture.md §3" || { bad "layout tests drift from architecture.md §3"; show_log; }
+  scaffold --lang python --name lay-py "$p/lay-py" && (cd "$p/lay-py" && quiet scripts/new-module.sh orders --domain)
+  scaffold --framework django --name lay-dj "$p/lay-dj" && (cd "$p/lay-dj" && quiet scripts/new-module.sh orders --domain --persistence)
+  scaffold --framework flask --name lay-fl "$p/lay-fl"
+  quiet $L "$p/lay-py" "$p/lay-dj" "$p/lay-fl" && ok "starter modules (python, django, flask, and new-module output) follow architecture.md §3" \
+    || { bad "a scaffold's module layout drifts from architecture.md §3"; show_log; }
+  mkdir -p "$p/lay-dj/components/identity/infrastructure/persistence" && : > "$p/lay-dj/components/identity/domain/user.py" \
+    && : > "$p/lay-dj/components/identity/infrastructure/persistence/models.py"
+  if quiet $L "$p/lay-dj"; then bad "layout drift (not caught)"
+  else grep -q 'domain/user.py' "$tmp/last.log" && grep -q 'persistence/models.py: ORM models belong' "$tmp/last.log" \
+    && ok "the checker catches an entity outside domain/model/ and models inside a component" || { bad "layout checker messages"; show_log; }; fi
+
   # Scaffolding into an existing worktree or a subdirectory of a repo must not run `git init`: in a
   # worktree it re-initializes the shared repo and rewrites core settings in the main .git/config.
   local gr="$tmp/gitrepo"; mkdir -p "$gr" && git -C "$gr" init -q -b main && (cd "$gr" && gitinit && git commit -q --allow-empty -m init)
@@ -338,12 +353,12 @@ section_python() {
   plant "domain imports a framework"           $C/billing/domain/model/x.py 'import requests' $A
   plant "domain relative-imports application"  $C/billing/domain/model/x.py 'from ...application import service' $A
   plant "application imports infrastructure"   $C/billing/application/use_cases/x.py 'from components.billing.infrastructure import repo' $A
-  plant "private import of another module"     $C/shipping/application/x.py 'from components.identity.domain.user import User' $A
-  plant "module import cycle"                  $C/identity/application/x.py 'from components.billing.application import service' $A
+  plant "private import of another module"     $C/shipping/application/use_cases/x.py 'from components.identity.domain.user import User' $A
+  plant "module import cycle"                  $C/identity/application/use_cases/x.py 'from components.billing.application import service' $A
   plant "shared kernel imports a module"       $C/shared_kernel/x.py 'import components.billing' $A
   plant "unit test uses the DB"                $C/billing/tests/unit/test_x.py 'pytestmark = __import__("pytest").mark.django_db' $A
-  plant "celery task without explicit name"    $C/billing/infrastructure/tasks.py $'from celery import shared_task\n@shared_task\ndef charge(): ...' $A
-  plant "celery task name not routed"          $C/billing/infrastructure/tasks.py $'from celery import shared_task\n@shared_task(name="billing.charge_invoice")\ndef charge(): ...' $A
+  plant "celery task without explicit name"    $C/billing/workers/tasks.py $'from celery import shared_task\n@shared_task\ndef charge(): ...' $A
+  plant "celery task name not routed"          $C/billing/workers/tasks.py $'from celery import shared_task\n@shared_task(name="billing.charge_invoice")\ndef charge(): ...' $A
   mkdir -p $C/billing/utils
   if quiet uv run pytest tests/architecture/test_context_layout.py -q -p no:cacheprovider; then bad "unknown module folder (not caught)"; else ok "unknown module folder"; fi
   rmdir $C/billing/utils
@@ -404,7 +419,9 @@ section_django() {
   docker logs "$w" 2>&1 | grep -q 'SecurityWarning' && bad "Celery warns about the image's user" || ok "no Celery security warnings (named non-root user)"
   [ "$code" = 0 ] && ok "the worker shuts down warm on SIGTERM and exits 0" || bad "worker exit code $code"
 
-  local M=components/identity/infrastructure/persistence
+  [ -f infrastructure/persistence/identity/models.py ] && [ -f components/identity/infrastructure/repositories/users.py ] && [ -f components/identity/domain/model/user.py ] && [ ! -e components/identity/infrastructure/persistence ] \
+    && ok "ORM models live in infrastructure/persistence/<module>/; the module's repository maps them to domain entities" || bad "django model layout"
+  local M=infrastructure/persistence/identity
   cp $M/models.py "$tmp/models.bak"
   printf '    nickname = __import__("django.db.models", fromlist=["x"]).CharField(max_length=40, default="")\n' >> $M/models.py
   if quiet scripts/check.sh migrations; then bad "model change without a migration (not caught)"; else ok "a model change without its migration is caught (makemigrations --check)"; fi
@@ -417,6 +434,14 @@ section_django() {
     $'from django.contrib.postgres.operations import AddIndexConcurrently\nclass Migration:\n    operations = [AddIndexConcurrently("m", None)]' $A
   plant "irreversible data migration"          $M/migrations/0003_data.py \
     $'from django.db import migrations\nclass Migration:\n    operations = [migrations.RunPython(lambda a, s: None)]' $A
+  plant "application layer imports ORM models"  components/identity/application/use_cases/x.py 'from infrastructure.persistence.identity.models import User' $A
+  plant "domain layer imports ORM models"       components/identity/domain/model/x.py 'from infrastructure.persistence.identity import models' $A
+  mkdir -p components/billing/application components/billing/infrastructure && touch components/billing/__init__.py
+  plant "a module imports another module's models" components/billing/infrastructure/repositories/x.py 'from infrastructure.persistence.identity.models import User' $A
+  rm -rf components/billing
+  plant "models import module code"             $M/x.py 'from components.identity.domain.user import User' $A
+  quiet scripts/new-module.sh orders --domain --persistence && [ -f infrastructure/persistence/orders/apps.py ] && quiet scripts/check.sh \
+    && ok "new-module --persistence adds a module and its ORM app (installed automatically) that pass the whole gate" || { bad "new-module --persistence + gate"; show_log; }
   printf 'six==1.17.0\n' >> requirements/base.txt
   if quiet scripts/check.sh requirements; then bad "hand-edited requirements/ (not caught)"; else ok "requirements/ out of sync with uv.lock is caught"; fi
   git checkout -q requirements/base.txt

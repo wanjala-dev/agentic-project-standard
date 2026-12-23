@@ -42,6 +42,14 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 DEBUG = False
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",") if h.strip()]
 
+
+def persistence_apps() -> list[str]:
+    """Every module's ORM app: each folder under infrastructure/persistence/ with an apps.py, installed
+    automatically, so a new module's models can't be forgotten in settings (django RULES.md §3)."""
+    root = BASE_DIR / "infrastructure" / "persistence"
+    return sorted(f"infrastructure.persistence.{p.name}" for p in root.iterdir() if (p / "apps.py").is_file())
+
+
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.auth",
@@ -49,8 +57,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "rest_framework",
     "drf_spectacular",
-    # Each module's ORM models are a Django app inside its infrastructure layer (django RULES.md §3).
-    "components.identity.infrastructure.persistence",
+    *persistence_apps(),
 ]
 
 MIDDLEWARE = [
@@ -116,7 +123,7 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 50,
     "UNAUTHENTICATED_USER": None,
 }
-SPECTACULAR_SETTINGS = {"TITLE": "__PROJECT_NAME__ API", "VERSION": "0.1.0", "SERVE_INCLUDE_SCHEMA": False}
+SPECTACULAR_SETTINGS = {"TITLE": "demo API", "VERSION": "0.1.0", "SERVE_INCLUDE_SCHEMA": False}
 CORS_ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()]
 
 AUTH_USER_MODEL = "identity.User"  # custom user model from day one (django RULES.md §2)

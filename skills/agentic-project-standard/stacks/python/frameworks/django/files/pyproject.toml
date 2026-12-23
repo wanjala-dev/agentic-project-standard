@@ -39,7 +39,7 @@ select = ["E", "W", "F", "I", "B", "C4", "UP", "SIM", "RUF", "BLE", "S"]  # BLE:
 ignore = ["E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["components", "config", "tests"]
+known-first-party = ["components", "config", "infrastructure", "tests"]
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
@@ -59,7 +59,7 @@ markers = [
 
 [tool.mypy]
 strict = true
-files = ["components", "config", "tests", "manage.py"]
+files = ["components", "config", "infrastructure", "tests", "manage.py"]
 plugins = ["mypy_django_plugin.main"]
 exclude = ["/migrations/"]  # generated
 warn_unreachable = true
@@ -78,7 +78,7 @@ module = ["gunicorn.*", "celery.*", "kombu.*", "storages.*", "corsheaders.*", "d
 ignore_missing_imports = true  # no type hints shipped
 
 [tool.coverage.run]
-source = ["components", "config"]
+source = ["components", "config", "infrastructure"]
 omit = ["*/migrations/*"]
 branch = true
 

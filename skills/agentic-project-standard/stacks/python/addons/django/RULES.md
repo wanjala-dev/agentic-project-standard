@@ -19,9 +19,14 @@ edges; business rules live in the module's domain/application layers (`architect
    `components/shared_platform/celery_config.py` (celery RULES.md), not in Django settings.
 2. **Custom user model from day one** (`AUTH_USER_MODEL`), even if it's empty. Swapping later is
    a painful migration. Always reference it via `get_user_model()` / `settings.AUTH_USER_MODEL`.
-3. **ORM models live in infrastructure** (`infrastructure/persistence/<app>/models.py`). Domain
-   and application code never import models (the architecture tests enforce this). Repositories
-   map models ↔ entities.
+3. **ORM models live in one place, outside the modules** (architecture.md §3): one Django app per
+   module at `infrastructure/persistence/<module>/` (`models.py`, `migrations/`, label `<module>`).
+   Every folder there with an `apps.py` is installed automatically. Only the module's own
+   `components/<module>/infrastructure/` imports its models, and its repositories
+   (`infrastructure/repositories/`) map rows ↔ domain entities. Domain, application and api code never
+   import models; another module's models are referenced by string (`"<module>.<Model>"`), never
+   imported. `test_persistence_boundaries.py` enforces all of this. New module with tables:
+   `scripts/new-module.sh <name> --domain --persistence`.
 4. **Views are thin driving adapters:** class-based DRF views that parse input into a command,
    call the module's application service, and map the result. No business logic, no ORM queries
    in views or serializers.
@@ -34,7 +39,7 @@ edges; business rules live in the module's domain/application layers (`architect
   `/readyz` checks the database; `/healthz` checks nothing.
 - **One image, four commands:** `python -m config.main [serve|migrate|worker|beat]`. gunicorn serves;
   migrations run as their own step; beat runs as exactly one replica.
-- **Celery task modules** in `components/` are listed in `config/celery.py:TASK_MODULES` (autodiscovery
+- **Celery task modules** live in the module's `workers/` (architecture.md §3) and are listed in `config/celery.py:TASK_MODULES` (autodiscovery
   only finds Django apps). Worker concurrency comes from `CELERY_CONCURRENCY`, never the node's CPU count.
 - **Dependencies:** edit with `uv add`; `uv.lock` is the source of truth. `requirements/*.txt` are
   generated from it (`scripts/requirements.sh`) and the gate fails if they drift.

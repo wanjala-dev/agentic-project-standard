@@ -81,7 +81,7 @@ def test_openapi_schema_is_served():
 def test_postgres_full_text_search_is_available():
     from django.contrib.postgres.search import SearchQuery, SearchVector
 
-    from components.identity.infrastructure.persistence.models import User
+    from infrastructure.persistence.identity.models import User
 
     User.objects.create(username="ada", first_name="Ada", last_name="Lovelace")
     found = User.objects.annotate(search=SearchVector("first_name", "last_name")).filter(search=SearchQuery("lovelace"))

@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Create a new module (bounded context) that already passes the architecture tests.
-#   scripts/new-module.sh <name> [--domain]     name: lowercase letters, digits, underscores
-# --domain also creates a domain layer, for modules with real business rules.
+#   scripts/new-module.sh <name> [--domain] [--persistence]     name: lowercase letters, digits, underscores
+# --domain       also creates a domain layer, for modules with real business rules.
+# --persistence  (Django) also creates the module's ORM app, infrastructure/persistence/<name>/
+#                (models.py, migrations/), which settings install automatically.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-name="${1:-}"; domain=false; [ "${2:-}" = "--domain" ] && domain=true
-[[ "$name" =~ ^[a-z][a-z0-9_]*$ ]] || { echo "usage: scripts/new-module.sh <name> [--domain]   (lowercase, digits, _)" >&2; exit 2; }
+name="${1:-}"; domain=false; persistence=false
+for a in "${@:2}"; do case "$a" in --domain) domain=true ;; --persistence) persistence=true ;; *) echo "new-module: unknown option $a" >&2; exit 2 ;; esac; done
+[[ "$name" =~ ^[a-z][a-z0-9_]*$ ]] || { echo "usage: scripts/new-module.sh <name> [--domain] [--persistence]   (lowercase, digits, _)" >&2; exit 2; }
+if $persistence; then
+  [ -f manage.py ] && [ -d infrastructure/persistence ] || { echo "new-module: --persistence needs a Django project (--framework django)" >&2; exit 2; }
+  [ -e "infrastructure/persistence/$name" ] && { echo "new-module: infrastructure/persistence/$name already exists" >&2; exit 1; }
+fi
 dir="components/$name"
 [ -e "$dir" ] && { echo "new-module: $dir already exists" >&2; exit 1; }
 mkdir -p "$dir/application/use_cases" "$dir/application/ports" "$dir/application/providers" "$dir/infrastructure" "$dir/tests/unit"
@@ -30,4 +37,24 @@ from components.$name.application import service
 def test_public_api_is_importable() -> None:
     assert service.__doc__
 PY
+if $persistence; then
+  app="infrastructure/persistence/$name"; cls="$(printf '%s' "$name" | awk -F_ '{for (i = 1; i <= NF; i++) printf "%s", toupper(substr($i, 1, 1)) substr($i, 2)}')Config"
+  mkdir -p "$app/migrations"
+  doc "$app/__init__.py" "The $name module's ORM models (Django app label $name). Only components/$name/infrastructure/ imports them."
+  : > "$app/migrations/__init__.py"
+  cat > "$app/apps.py" <<PY
+from django.apps import AppConfig
+
+
+class $cls(AppConfig):
+    default_auto_field = "django.db.models.BigAutoField"
+    name = "infrastructure.persistence.$name"
+    label = "$name"
+PY
+  cat > "$app/models.py" <<PY
+"""The $name module's tables. Map rows to domain entities in components/$name/infrastructure/; reference
+other modules' models by string ("<module>.<Model>"), never by import. Then: python manage.py makemigrations $name"""
+PY
+  echo "Created $app (installed automatically). Add models, then: uv run python manage.py makemigrations $name"
+fi
 echo "Created $dir. Next: add it to the module list in AGENTS.md, write the first use case, run scripts/check.sh."

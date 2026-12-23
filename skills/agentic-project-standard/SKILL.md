@@ -128,7 +128,7 @@ the cluster, registry and secret manager are the owner's choice.
 
 | Framework | Gives you |
 |---|---|
-| **django** | A runnable service: settings per environment (`config/settings/{base,local,dev,test,prod}.py`), custom user model, DRF + OpenAPI (deny by default), Celery worker + beat on Valkey, Django cache, S3-or-disk storage, Postgres full-text search, gunicorn, health checks that survive Kubernetes probes, `requirements/` generated from `uv.lock`; gate adds `makemigrations --check`, `check --deploy` and migration-safety tests; tests run on real Postgres (compose.yml) |
+| **django** | A runnable service laid out per architecture.md §3: modules in `components/`, ORM models in `infrastructure/persistence/<module>/` (installed automatically), settings per environment (`config/settings/{base,local,dev,test,prod}.py`), custom user model with a domain entity + repository, DRF + OpenAPI (deny by default), Celery worker + beat on Valkey, Django cache, S3-or-disk storage, Postgres full-text search, gunicorn, health checks that survive Kubernetes probes, `requirements/` generated from `uv.lock`; gate adds `makemigrations --check`, `check --deploy` and migration-safety tests; tests run on real Postgres (compose.yml) |
 | **flask** | App factory, env settings, health + readiness checks (Postgres with the add-on), gunicorn, `requirements/` |
 
 | Add-on | Gives you |

@@ -11,7 +11,8 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY manage.py ./
 COPY config ./config
 COPY components ./components
-RUN .venv/bin/python -m compileall -q config components
+COPY infrastructure ./infrastructure
+RUN .venv/bin/python -m compileall -q config components infrastructure
 
 FROM python:3.14-slim-bookworm@sha256:4d84f2ac464feeb211ba2fdc3e8766446938404b01ab71b16171404119d20b85
 # No package manager at runtime: the app runs from /app/.venv. (pip also vendors an old setuptools
