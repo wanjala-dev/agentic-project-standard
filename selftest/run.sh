@@ -135,6 +135,11 @@ section_core() {
   scaffold --framework django --name lay-dj "$p/lay-dj" && (cd "$p/lay-dj" && quiet scripts/new-module.sh orders --domain --persistence)
   scaffold --framework flask --name lay-fl "$p/lay-fl"
   if "$here/scaffold.sh" --framework encore --lang python "$p/bad5" >/dev/null 2>&1; then bad "--framework encore with --lang python accepted"; else ok "rejects a framework with the wrong language"; fi
+  scaffold --framework encore --ci gitlab --name enc-gl "$p/enc-gl"; scaffold --framework encore --ci buildkite --name enc-bk "$p/enc-bk"
+  scaffold --lang typescript --ci gitlab --name ts-gl "$p/ts-gl"
+  grep -q 'node:26.15.1-trixie' "$p/enc-gl/.gitlab-ci.yml" && grep -q 'user: node' "$p/enc-gl/.gitlab-ci.yml" && grep -q 'docker-buildx' "$p/enc-gl/.gitlab-ci.yml" \
+    && grep -q 'propagate-uid-gid: true' "$p/enc-bk/.buildkite/pipeline.yml" && grep -q 'image: docker:29' "$p/ts-gl/.gitlab-ci.yml" \
+    && ok "Encore pipelines run the gate on glibc 2.39+ as a non-root user (framework CI variant); plain TypeScript keeps its own" || bad "encore CI variant"
   scaffold --lang typescript --deploy k8s --name ts-k8s "$p/ts-k8s"
   grep -qx 'deploy' "$p/ts-k8s/.prettierignore" && ok "TypeScript + --deploy k8s: Prettier leaves the Kubernetes manifests alone" || bad "prettier would reformat deploy/"
   quiet $L "$p/lay-py" "$p/lay-dj" "$p/lay-fl" && ok "starter modules (python, django, flask, and new-module output) follow architecture.md §3" \
@@ -511,8 +516,11 @@ section_encore() {
   plant "a service imports another service's files" services/billing/x.ts "import { app } from '../api/app.ts'; export const a = app;" scripts/check.sh arch
   rmdir services/billing 2>/dev/null
   plant "domain imports a framework"          services/api/src/modules/notes/domain/model/x.ts "import express from 'express'; export const e = express;" scripts/check.sh arch
-  cp deploy/encore/local.json "$tmp/local.json.bak"; jq '.gateways.public.origins = ["*"]' "$tmp/local.json.bak" > deploy/encore/local.json
-  if quiet scripts/encore-infra.sh --check; then bad "CORS origin \"*\" (not caught)"; else grep -q 'allows any origin' "$tmp/last.log" && ok "a \"*\" CORS origin is refused" || { bad "\"*\" origin message"; show_log; }; fi
+  cp deploy/encore/local.json "$tmp/local.json.bak"
+  jq '.cors.allow_origins_without_credentials = ["*"]' "$tmp/local.json.bak" > deploy/encore/local.json
+  if quiet scripts/encore-infra.sh --check; then bad "CORS \"*\" (not caught)"; else grep -q 'allows any origin' "$tmp/last.log" && ok "a \"*\" CORS policy is refused" || { bad "CORS \"*\" message"; show_log; }; fi
+  jq '.gateways.public.origins = ["*"]' "$tmp/local.json.bak" > deploy/encore/local.json
+  if quiet scripts/encore-infra.sh --check; then bad "gateway without its own URL (not caught)"; else grep -q 'its own URL first' "$tmp/last.log" && ok "a gateway's origins must start with its own URL (\"*\" only as the catch-all after it)" || { bad "origins message"; show_log; }; fi
   cp "$tmp/local.json.bak" deploy/encore/local.json
   cp gateways/public/encore.gateway.json "$tmp/gw.bak"
   jq '.expose += [{"service": "api", "path": "/internal/{*rest}"}]' "$tmp/gw.bak" > gateways/public/encore.gateway.json

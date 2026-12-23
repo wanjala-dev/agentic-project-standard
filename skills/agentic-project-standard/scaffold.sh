@@ -210,6 +210,8 @@ for a in ${agent_list[@]+"${agent_list[@]}"}; do [ "$a" != claude ] && copy_tree
 
 # CI: one small pipeline file per provider; they all call scripts/check.sh.
 if [ "$ci" != none ]; then
+  # A framework can override the language's pipeline (ci/<ci>/<lang>-<framework>/); copied first, so it wins.
+  [ "$framework" != none ] && [ -d "$here/ci/$ci/$lang-$framework" ] && copy_tree "$here/ci/$ci/$lang-$framework"
   copy_tree "$here/ci/$ci/$lang"
   [ "$ci" != github ] && copy_file "$here/ci/renovate/renovate.json" "renovate.json"   # Dependabot is GitHub-only
 fi

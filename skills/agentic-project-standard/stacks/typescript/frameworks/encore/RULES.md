@@ -27,8 +27,9 @@ or the Encore Platform, and the CLI runs with telemetry off (`DISABLE_ENCORE_TEL
 5. **Nothing is public unless a gateway exposes it.** `gateways/public/encore.gateway.json` lists the
    routes; `/healthz` and `/readyz` are exposed so the runtime contract holds on port 8080.
    `deploy/k8s/overlays/<env>/encore-infra.json` is generated from the code and committed, so every route
-   change shows up in review. CORS origins are listed per environment in `deploy/encore/<env>.json`;
-   never `"*"` (scripts/encore-infra.sh refuses it).
+   change shows up in review. Per environment, `deploy/encore/<env>.json` sets the gateway's origins
+   (the hosts it answers on: its own URL first, then `"*"` so probes reach it by pod IP) and the CORS
+   policy, which is separate: the frontends allowed, never `"*"` (scripts/encore-infra.sh refuses it).
 
 ## Data
 6. **One database per service, declared in code** (`new Database('api', { migrations: './migrations' })`).

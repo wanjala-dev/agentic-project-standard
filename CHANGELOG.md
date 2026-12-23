@@ -17,12 +17,17 @@ scaffold (it never overwrites) and merge the files it lists as skipped, then upd
   fixable HIGH/CRITICAL findings; the official golang-migrate and Encore default images had about 40 each.
 - **Self-hosting config:** `scripts/encore-infra.sh` generates each environment's infra config from the
   code plus `deploy/encore/<env>.json`, and the committed result is checked by the gate, so every newly
-  public route shows up in review. It refuses `"*"` and empty CORS origins.
+  public route shows up in review. It requires an explicit CORS policy without `"*"`, and gateway origins
+  (the hosts a gateway answers on) with its own URL first. `"*"` after it makes the gateway the catch-all,
+  which Kubernetes probes need: they call the pod by IP, and Encore answers an unknown host with 421.
 - **`--deploy k8s`** for Encore: a ConfigMap with the infra config, a migrate Job on the migrations image,
   and more memory for Encore's supervisor (measured).
 - **The migrations image waits for the database** (`tools/migrate-wait`, up to 60s with backoff) before it
   runs golang-migrate. golang-migrate connects within milliseconds and doesn't retry, so in a cluster it
   failed on a database still starting or on a NetworkPolicy that hadn't caught up with the new pod yet.
+- **GitLab and Buildkite pipelines for Encore** (a framework variant: `ci/<ci>/typescript-encore/`, copied
+  before the language's): the gate on Node 26 / Debian 13 (glibc 2.39+) as a non-root user, which Encore's
+  local Postgres needs, and the image job with Debian's Docker CLI, buildx and jq. GitHub needed no change.
 - **Encore CLI** pinned and checksum-verified in `install-tools.sh` (installed automatically in an Encore
   app). Its Linux build needs glibc 2.39+ (Debian 13, Ubuntu 24.04); its local Postgres won't run as root.
 - **Fix (TypeScript + `--deploy k8s`):** Prettier no longer reformats the Kubernetes manifests, which made

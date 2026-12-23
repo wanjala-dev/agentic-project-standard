@@ -1,5 +1,5 @@
 # Encore self-hosting (never Encore Cloud). The app image reads its infrastructure config (databases,
-# gateway routes, CORS origins) from the file ENCORE_INFRA_CONFIG_PATH names: each overlay generates
+# gateway routes and hosts, CORS) from the file ENCORE_INFRA_CONFIG_PATH names: each overlay generates
 # ConfigMap __K8S_NAME__-encore-infra from its encore-infra.json (scripts/encore-infra.sh). The image doesn't run
 # migrations: the migrate Job runs the migrations image (golang-migrate) instead of the app.
 apiVersion: kustomize.config.k8s.io/v1alpha1

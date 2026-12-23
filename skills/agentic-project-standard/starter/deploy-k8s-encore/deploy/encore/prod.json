@@ -8,5 +8,9 @@
       }
     }
   ],
-  "gateways": { "public": { "origins": ["https://app.example.com"] } }
+  "gateways": { "public": { "origins": ["https://api.example.com", "*"] } },
+  "cors": {
+    "allow_origins_with_credentials": ["https://app.example.com"],
+    "allow_origins_without_credentials": ["https://app.example.com"]
+  }
 }
