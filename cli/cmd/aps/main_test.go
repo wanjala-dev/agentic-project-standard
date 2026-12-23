@@ -9,30 +9,21 @@ import (
 	"testing"
 )
 
-// fixture is a fake kit and a fake project whose scripts echo their arguments and exit with $APS_EXIT.
-type fixture struct{ kit, project string }
+// fixture is a fake project whose scripts echo their arguments and exit with $APS_EXIT. aps new and aps
+// doctor run the real engine and doctor with the kit embedded in the binary; APS_KIT_DIR is unset.
+type fixture struct{ project string }
 
 func newFixture(t *testing.T) fixture {
 	t.Helper()
-	f := fixture{kit: t.TempDir(), project: t.TempDir()}
+	f := fixture{project: t.TempDir()}
 	echo := "printf '%s\\n' \"$(basename \"$0\") $*\"; exit \"${APS_EXIT:-0}\"\n"
-	files := map[string]string{
-		filepath.Join(f.kit, "scaffold.sh"):                  echo,
-		filepath.Join(f.kit, "doctor.sh"):                    echo,
-		filepath.Join(f.kit, "VERSION"):                      "7.7.7\n",
-		filepath.Join(f.project, "scripts", "check.sh"):      echo,
-		filepath.Join(f.project, "scripts", "new-module.sh"): echo,
-	}
-	for p, body := range files {
+	for _, p := range []string{filepath.Join(f.project, "scripts", "check.sh"), filepath.Join(f.project, "scripts", "new-module.sh")} {
 		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		if err := os.WriteFile(p, []byte(echo), 0o600); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := os.Mkdir(filepath.Join(f.kit, "stacks"), 0o750); err != nil {
-		t.Fatal(err)
 	}
 	return f
 }
@@ -41,33 +32,51 @@ func (f fixture) run(t *testing.T, args ...string) (code int, stdout, stderr str
 	t.Helper()
 	var out, errOut bytes.Buffer
 	code = run(t.Context(), args, env{
-		stdin: strings.NewReader(""), stdout: &out, stderr: &errOut,
-		getenv: func(k string) string {
-			if k == "APS_KIT_DIR" {
-				return f.kit
-			}
-			return ""
-		},
+		stdin: strings.NewReader(""), stdout: &out, stderr: &errOut, getenv: func(string) string { return "" },
 	})
 	return code, out.String(), errOut.String()
 }
 
-func TestCommandsReachTheirScripts(t *testing.T) {
+func TestCommandsReachTheirTargets(t *testing.T) {
 	f := newFixture(t)
-	tests := []struct {
+	for _, tc := range []struct {
 		args []string
 		want string
 	}{
-		{[]string{"new", "svc", "--lang", "go"}, "scaffold.sh --lang go svc\n"},
-		{[]string{"doctor", "--json"}, "doctor.sh --json\n"},
 		{[]string{"-C", f.project, "check", "lint"}, "check.sh lint\n"},
 		{[]string{"-C", filepath.Join(f.project, "scripts"), "add", "module", "orders"}, "new-module.sh orders\n"},
-	}
-	for _, tc := range tests {
+		{[]string{"new", "--version"}, ""}, // aps new has no --version flag: usage error below
+	} {
 		code, out, errOut := f.run(t, tc.args...)
+		if tc.want == "" {
+			if code != 2 {
+				t.Errorf("aps %q = %d, want 2", tc.args, code)
+			}
+			continue
+		}
 		if code != 0 || out != tc.want {
 			t.Errorf("aps %q = (%d, %q, %q), want (0, %q)", tc.args, code, out, errOut, tc.want)
 		}
+	}
+	dir := t.TempDir()
+	code, out, _ := f.run(t, "-C", dir, "new", "--lang", "go", "--json", "--dry-run", "svc")
+	if code != 0 || !strings.Contains(out, `"go.mod"`) || !strings.Contains(out, `"dry_run": true`) {
+		t.Errorf("aps new: %d %s", code, out)
+	}
+	t.Chdir(dir) // the hidden script commands take scaffold.sh's and doctor.sh's arguments verbatim: no -C
+	code, out, _ = f.run(t, "__scaffold", "leg", "common", "leg-name", "--json")
+	if code != 0 || !strings.Contains(out, "Scaffolded 'leg-name' (none,") {
+		t.Errorf("aps __scaffold (legacy form, as scaffold.sh passes it): %d %s", code, out)
+	}
+	code, out, _ = f.run(t, "doctor", "--json", "leg")
+	if code != 1 || !strings.Contains(out, `"scaffolded": true`) {
+		t.Errorf("aps doctor: %d %s", code, out)
+	}
+	if code, out, _ := f.run(t, "__doctor", "-h"); code != 0 || !strings.Contains(out, "Exit code: 0 = no failures") {
+		t.Errorf("aps __doctor -h: %d %s", code, out)
+	}
+	if code, _, errOut := f.run(t, "__scaffold", "--lang", "cobol", "x"); code != 1 || !strings.Contains(errOut, "unknown --lang 'cobol'") {
+		t.Errorf("a rejected scaffold: %d %q", code, errOut)
 	}
 }
 
@@ -75,10 +84,10 @@ func TestScriptExitCodesPassThrough(t *testing.T) {
 	f := newFixture(t)
 	for _, want := range []string{"1", "2", "42"} {
 		t.Setenv("APS_EXIT", want)
-		for _, args := range [][]string{{"new", "x"}, {"doctor"}, {"-C", f.project, "check"}, {"-C", f.project, "add", "module", "m"}} {
+		for _, args := range [][]string{{"-C", f.project, "check"}, {"-C", f.project, "add", "module", "m"}} {
 			code, _, errOut := f.run(t, args...)
 			if got := strconv.Itoa(code); got != want || errOut != "" {
-				t.Errorf("aps %q: exit %d stderr %q, want %s and nothing from aps", args, code, errOut, want)
+				t.Errorf("aps %q: exit %s stderr %q, want %s and nothing from aps", args, got, errOut, want)
 			}
 		}
 	}
@@ -102,7 +111,7 @@ func TestUsageErrorsExit2(t *testing.T) {
 
 func TestVersionAndHelp(t *testing.T) {
 	f := newFixture(t)
-	if code, out, _ := f.run(t, "version"); code != 0 || out != "aps "+version+"\nkit 7.7.7 ("+f.kit+", found via env)\n" {
+	if code, out, _ := f.run(t, "version"); code != 0 || out != "aps "+version+"\nkit "+version+" (embedded)\n" {
 		t.Errorf("version = (%d, %q)", code, out)
 	}
 	if code, out, _ := f.run(t, "--version"); code != 0 || !strings.Contains(out, version) {
@@ -126,43 +135,5 @@ func TestVersionMatchesKit(t *testing.T) {
 	}
 	if got := strings.TrimSpace(string(b)); got != version {
 		t.Errorf("main.version = %s, kit VERSION = %s: bump them together", version, got)
-	}
-}
-
-// TestNewWithTheEngine runs the Go engine end to end with the kit embedded in the binary.
-func TestNewWithTheEngine(t *testing.T) {
-	dir := t.TempDir()
-	var out, errOut bytes.Buffer
-	code := run(t.Context(), []string{"-C", dir, "new", "--engine", "go", "--lang", "python", "--json", "--dry-run", "svc"}, env{
-		stdin: strings.NewReader(""), stdout: &out, stderr: &errOut, getenv: func(string) string { return "" },
-	})
-	if code != 0 || !strings.Contains(out.String(), `"dry_run": true`) || !strings.Contains(out.String(), `"pyproject.toml"`) {
-		t.Errorf("aps new --engine go: exit %d\n%s%s", code, out.String(), errOut.String())
-	}
-	out.Reset()
-	errOut.Reset()
-	code = run(t.Context(), []string{"new", "--engine", "rust", "svc"}, env{
-		stdin: strings.NewReader(""), stdout: &out, stderr: &errOut, getenv: func(string) string { return "" },
-	})
-	if code != 2 || !strings.Contains(errOut.String(), "--engine must be script or go") {
-		t.Errorf("--engine rust: exit %d %q", code, errOut.String())
-	}
-	if code := run(t.Context(), []string{"new", "--engine", "go", "--lang", "go", filepath.Join(dir, "g")}, env{
-		stdin: strings.NewReader(""), stdout: &out, stderr: &errOut, getenv: func(string) string { return "" },
-	}); code != 0 {
-		t.Errorf("--engine go --lang go: exit %d %q", code, errOut.String())
-	}
-}
-
-// TestDoctorWithTheEngine runs the Go doctor end to end with the embedded kit.
-func TestDoctorWithTheEngine(t *testing.T) {
-	dir := t.TempDir()
-	var out, errOut bytes.Buffer
-	e := env{stdin: strings.NewReader(""), stdout: &out, stderr: &errOut, getenv: func(string) string { return "" }}
-	if code := run(t.Context(), []string{"-C", dir, "doctor", "--engine", "go", "--json"}, e); code != 1 || !strings.Contains(out.String(), `"scaffolded": false`) {
-		t.Errorf("aps doctor --engine go: exit %d\n%s%s", code, out.String(), errOut.String())
-	}
-	if code := run(t.Context(), []string{"doctor", "--engine", "bash"}, e); code != 2 {
-		t.Errorf("--engine bash: exit %d", code)
 	}
 }

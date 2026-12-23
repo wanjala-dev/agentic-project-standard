@@ -37,8 +37,9 @@ jobs:
         if: contains(fromJSON('["ruby", "deploy"]'), matrix.section)
         with:
           ruby-version: "4.0.10"
+      # Every section scaffolds: scaffold.sh launches aps, built from this checkout (no release of an
+      # unreleased VERSION exists), so every section needs Go.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: contains(fromJSON('["go", "cli"]'), matrix.section)
         with:
           go-version: "1.27.5"
           cache: false

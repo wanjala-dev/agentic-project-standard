@@ -16,7 +16,9 @@ ignore = ["**/.DS_Store", "**/__pycache__/**", "**/.ruff_cache/**", "**/.pytest_
 dirs = ["docs/adr", "docs/architecture", "docs/plans", "docs/runbooks", "docs/reference"]
 
 # ---- choices ----------------------------------------------------------------------------------------
-# ${value} in an error is the rejected value. "manifest" finds the layer that describes each value.
+# ${value} in an error is the rejected value and ${values} the allowed ones. "manifest" finds the layer
+# that describes each value; an option with a manifest and no values takes its values from the manifests
+# that exist (add a manifest, and the value exists).
 
 [option.lang]
 values = ["python", "typescript", "go", "rust", "ruby", "none"]
@@ -38,9 +40,8 @@ default = "none"
 error = "unknown --framework '${value}' (none, django, flask, encore, rails)"
 manifest = "stacks/*/frameworks/${value}"
 
-[option.addons]
-values = ["django", "celery", "ai", "postgres"]
-error = "unknown add-on '${value}' (django, celery, ai, postgres)"
+[option.addons]   # no list: every stacks/python/addons/<name>.toml is an add-on
+error = "unknown add-on '${value}' (${values})"
 manifest = "stacks/python/addons/${value}"
 
 [option.profile]

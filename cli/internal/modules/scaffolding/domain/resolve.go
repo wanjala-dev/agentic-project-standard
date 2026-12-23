@@ -43,7 +43,8 @@ func (r *resolver) varsNow() Vars { return r.a.Vars(r.k.Version) }
 
 // optionError formats the option's error for a rejected value.
 func (r *resolver) optionError(name, value string) error {
-	msg := strings.ReplaceAll(r.k.Manifest.Options[name].Error, "${value}", value)
+	o := r.k.Manifest.Options[name]
+	msg := strings.NewReplacer("${value}", value, "${values}", strings.Join(o.Values, ", ")).Replace(o.Error)
 	return &UsageError{Msg: msg}
 }
 

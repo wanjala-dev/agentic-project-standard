@@ -62,6 +62,9 @@ func LoadKit(fsys fs.FS) (*domain.Kit, error) {
 	if err := decode(fsys, domain.KitManifestPath, &k.Manifest); err != nil {
 		return nil, err
 	}
+	if err := k.DeriveValues(); err != nil {
+		return nil, fmt.Errorf("%s: %w", domain.KitManifestPath, err)
+	}
 	paths, err := k.Manifest.CandidateLayerPaths()
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", domain.KitManifestPath, err)

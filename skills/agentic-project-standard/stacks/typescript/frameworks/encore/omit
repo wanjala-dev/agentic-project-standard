@@ -1,9 +1,0 @@
-src/main.ts
-tests/main.test.ts
-tsconfig.build.json
-Dockerfile
-knip.json
-.dependency-cruiser.cjs
-src/modules/shared_kernel/index.ts
-scripts/new-module.sh
-compose.yml

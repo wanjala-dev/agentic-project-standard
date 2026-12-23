@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"io/fs"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -449,5 +450,26 @@ func TestKitCheckRejects(t *testing.T) {
 	k.Manifest.Layers = append(k.Manifest.Layers, LayerRef{Path: "x/${profile}"})
 	if _, err := k.Manifest.CandidateLayerPaths(); err == nil {
 		t.Error("a layer path with ${profile}: want an error")
+	}
+}
+
+func TestDeriveValues(t *testing.T) {
+	k := &Kit{
+		FS: fstest.MapFS{"add/b.toml": {}, "add/a.toml": {}, "add/a": {Mode: fs.ModeDir}},
+		Manifest: KitManifest{Options: map[string]Option{
+			"addons":    {Manifest: "add/${value}", Error: "unknown '${value}' (${values})"},
+			"framework": {Values: []string{"none"}, Manifest: "fw/${value}"},
+		}},
+	}
+	if err := k.DeriveValues(); err != nil || strings.Join(k.Manifest.Options["addons"].Values, ",") != "a,b" || len(k.Manifest.Options["framework"].Values) != 1 {
+		t.Fatalf("%v %v", err, k.Manifest.Options)
+	}
+	r := &resolver{k: k}
+	if err := r.optionError("addons", "x"); err.Error() != "unknown 'x' (a, b)" {
+		t.Errorf("message: %v", err)
+	}
+	k.Manifest.Options["agents"] = Option{Manifest: "none/${value}"}
+	if err := k.DeriveValues(); err == nil {
+		t.Error("a manifest pattern that matches nothing: want an error")
 	}
 }

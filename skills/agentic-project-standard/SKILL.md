@@ -76,7 +76,9 @@ scaffold.sh --lang none ./anything            # common kit only
 scaffold.sh --iac opentofu ./infra            # an infrastructure repo: OpenTofu on AWS, keyless gate, OIDC plan/apply
 scaffold.sh --lang go --json --dry-run ./svc  # machine-readable plan, nothing written
 ```
-(`scaffold.sh` and `doctor.sh` are in this skill's directory: `${CLAUDE_SKILL_DIR}/scaffold.sh`.) An agent asks the owner for language, add-ons, profile,
+(`scaffold.sh` and `doctor.sh` are in this skill's directory: `${CLAUDE_SKILL_DIR}/scaffold.sh`. They run
+`aps`, the kit's Go implementation: a verified release, or a build from this checkout with Go 1.27+; if
+neither is available they say how to get it.) An agent asks the owner for language, add-ons, profile,
 CI system and deploy target (or uses what they already said), then runs the flag form; `--json` gives it the list of
 copied and skipped files and the next steps. The scaffold **never overwrites existing files** (they
 are listed as skipped, to merge by hand), records the choices in `AGENTS.md` and

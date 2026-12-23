@@ -44,6 +44,30 @@ func (k *KitManifest) CandidateLayerPaths() ([]string, error) {
 	return out, nil
 }
 
+// DeriveValues gives an option that has a manifest pattern and no values the values whose manifests
+// exist: every stacks/python/addons/<name>.toml makes <name> an add-on. They are sorted.
+func (k *Kit) DeriveValues() error {
+	for name, o := range k.Manifest.Options {
+		if len(o.Values) > 0 || o.Manifest == "" {
+			continue
+		}
+		pattern := strings.ReplaceAll(o.Manifest, "${value}", "*") + ".toml"
+		matches, err := fs.Glob(k.FS, pattern)
+		if err != nil {
+			return fmt.Errorf("option.%s.manifest: %w", name, err)
+		}
+		for _, m := range matches {
+			o.Values = append(o.Values, strings.TrimSuffix(path.Base(m), ".toml"))
+		}
+		if len(o.Values) == 0 {
+			return fmt.Errorf("option.%s: no manifest matches %s", name, pattern)
+		}
+		sort.Strings(o.Values)
+		k.Manifest.Options[name] = o
+	}
+	return nil
+}
+
 // Check validates every layer manifest against the kit's schema, and that what they name exists.
 func (k *Kit) Check() error {
 	if err := k.Manifest.Check(); err != nil {

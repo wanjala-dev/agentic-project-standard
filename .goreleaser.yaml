@@ -1,0 +1,54 @@
+# GoReleaser (OSS) config for the aps binary, which carries the kit it was built from.
+# Run only by .github/workflows/release.yml, on a version tag the owner pushes (v<VERSION>).
+# Uses no GoReleaser Pro feature. docs/adr/0002-scaffolding-engine-in-go-with-manifests.md, section 6.
+version: 2
+
+project_name: aps
+
+before:
+  hooks:
+    - go mod download
+
+builds:
+  - id: aps
+    main: ./cli/cmd/aps
+    binary: aps
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"   # reproducible: file times from the commit
+
+archives:
+  - id: aps
+    # aps_<version>_<os>_<arch>.tar.gz with aps at the top level: the name and layout scaffold.sh's
+    # launcher (skills/agentic-project-standard/aps-launch.sh) downloads.
+    name_template: "aps_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt   # the release workflow attests every file listed here
+  algorithm: sha256
+
+sboms:
+  - artifacts: archive   # an SPDX SBOM per archive, by Syft (archive SBOMs are not a Pro feature)
+
+release:
+  github:
+    owner: wanjala-dev
+    name: agentic-project-standard
+  prerelease: auto
+  mode: keep-existing
+
+changelog:
+  disable: true   # CHANGELOG.md is the changelog; the release notes point at it

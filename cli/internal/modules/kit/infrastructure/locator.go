@@ -13,57 +13,29 @@ import (
 // EnvVar names the environment variable that points at a kit directory.
 const EnvVar = "APS_KIT_DIR"
 
-// SkillRel is where the kit lives inside a repository checkout or a release archive.
+// SkillRel is where the kit lives inside a repository checkout.
 const SkillRel = "skills/agentic-project-standard"
 
-// Locator finds the kit on the filesystem. Precedence follows the usual flag > environment > default
-// order: the --kit flag, then $APS_KIT_DIR, then the directories above the running executable (a binary
-// built in a checkout, or unpacked from an archive that ships the kit beside it). An explicit flag or
-// variable that doesn't point at a kit is an error, never a silent fallback to another kit.
+// Locator finds a kit directory when one is asked for: the --kit flag, then $APS_KIT_DIR (flag >
+// environment > default, the default being the kit embedded in the binary). One that doesn't point at a
+// kit is an error, never a silent fallback to another kit.
 type Locator struct {
-	Getenv     func(string) string
-	Executable string // path of the running binary; "" skips the executable lookup
+	Getenv func(string) string
 }
 
-// Locate implements application.Locator.
-func (l Locator) Locate(explicit string) (application.Kit, error) {
+// Override implements application.Locator.
+func (l Locator) Override(explicit string) (application.Kit, bool, error) {
 	if explicit != "" {
-		return fromExplicit(explicit, "flag", "--kit")
+		k, err := fromExplicit(explicit, "flag", "--kit")
+		return k, err == nil, err
 	}
 	if l.Getenv != nil {
 		if v := l.Getenv(EnvVar); v != "" {
-			return fromExplicit(v, "env", EnvVar)
+			k, err := fromExplicit(v, "env", EnvVar)
+			return k, err == nil, err
 		}
 	}
-	if l.Executable != "" {
-		exe := l.Executable
-		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-			exe = resolved
-		}
-		for dir := filepath.Dir(exe); ; {
-			if k, ok := probe(dir); ok {
-				k.Source = "executable"
-				return k, nil
-			}
-			parent := filepath.Dir(dir)
-			if parent == dir {
-				break
-			}
-			dir = parent
-		}
-	}
-	return application.Kit{}, fmt.Errorf("%w: pass --kit <dir> or set %s to a checkout of agentic-project-standard (the repository root or %s)",
-		application.ErrNotFound, EnvVar, SkillRel)
-}
-
-// Override implements application.OverrideLocator: the --kit flag, then $APS_KIT_DIR; ok is false when
-// neither is set.
-func (l Locator) Override(explicit string) (application.Kit, bool, error) {
-	if explicit == "" && (l.Getenv == nil || l.Getenv(EnvVar) == "") {
-		return application.Kit{}, false, nil
-	}
-	k, err := l.Locate(explicit)
-	return k, err == nil, err
+	return application.Kit{}, false, nil
 }
 
 func fromExplicit(dir, source, what string) (application.Kit, error) {
@@ -71,18 +43,7 @@ func fromExplicit(dir, source, what string) (application.Kit, error) {
 	if err != nil {
 		return application.Kit{}, fmt.Errorf("resolving %s %q: %w", what, dir, err)
 	}
-	k, ok := probe(abs)
-	if !ok {
-		return application.Kit{}, fmt.Errorf("%w: %s %q has no scaffold.sh, doctor.sh, VERSION and stacks/ (nor %s/ with them)",
-			application.ErrNotFound, what, dir, SkillRel)
-	}
-	k.Source = source
-	return k, nil
-}
-
-// probe accepts dir if it is the kit directory, or a repository root with the kit at SkillRel.
-func probe(dir string) (application.Kit, bool) {
-	for _, d := range []string{dir, filepath.Join(dir, filepath.FromSlash(SkillRel))} {
+	for _, d := range []string{abs, filepath.Join(abs, filepath.FromSlash(SkillRel))} {
 		if !isKit(d) {
 			continue
 		}
@@ -90,13 +51,14 @@ func probe(dir string) (application.Kit, bool) {
 		if err != nil {
 			continue
 		}
-		return application.Kit{Dir: d, Version: strings.TrimSpace(string(v))}, true
+		return application.Kit{Dir: d, Version: strings.TrimSpace(string(v)), Source: source}, nil
 	}
-	return application.Kit{}, false
+	return application.Kit{}, fmt.Errorf("%w: %s %q has no VERSION, kit.toml and stacks/ (nor %s/ with them)",
+		application.ErrNotFound, what, dir, SkillRel)
 }
 
 func isKit(d string) bool {
-	for _, f := range []string{"scaffold.sh", "doctor.sh", "VERSION"} {
+	for _, f := range []string{"VERSION", "kit.toml"} {
 		st, err := os.Stat(filepath.Join(d, f))
 		if err != nil || !st.Mode().IsRegular() {
 			return false

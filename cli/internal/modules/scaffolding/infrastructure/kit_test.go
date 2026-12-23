@@ -3,7 +3,6 @@ package infrastructure
 // Schema tests: the kit's manifests load, validate, and agree with the files beside them.
 
 import (
-	"bufio"
 	"context"
 	"io/fs"
 	"os"
@@ -148,31 +147,6 @@ func TestManifestModesMatchTheKit(t *testing.T) {
 			if !used[g] {
 				t.Errorf("%s.toml: executable %q matches no file", p, g)
 			}
-		}
-	}
-}
-
-// TestOmitMatchesTheOmitFile keeps a framework's omit list and scaffold.sh's omit file in step while
-// both exist.
-func TestOmitMatchesTheOmitFile(t *testing.T) {
-	k := diskKit(t)
-	for _, p := range layerPaths(k) {
-		data, err := os.ReadFile(filepath.Join(kitDir(t), filepath.FromSlash(p), "omit"))
-		if err != nil {
-			if len(k.Layers[p].Omit) > 0 {
-				t.Errorf("%s.toml omits files but %s/omit doesn't exist", p, p)
-			}
-			continue
-		}
-		var lines []string
-		sc := bufio.NewScanner(strings.NewReader(string(data)))
-		for sc.Scan() {
-			if l := sc.Text(); l != "" {
-				lines = append(lines, l)
-			}
-		}
-		if strings.Join(lines, ",") != strings.Join(k.Layers[p].Omit, ",") {
-			t.Errorf("%s: omit file %v, manifest %v", p, lines, k.Layers[p].Omit)
 		}
 	}
 }

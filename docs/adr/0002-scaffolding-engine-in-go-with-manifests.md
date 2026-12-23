@@ -1,6 +1,6 @@
 # 0002. Scaffolding and doctor in Go, templates described by manifests, the kit embedded in aps
 
-- Status: accepted; built in steps (see "Delivery"). Supersedes [0001](0001-aps-cli-wraps-the-kit-scripts.md)
+- Status: accepted; built in four steps, completed in v0.15.0 (see "Delivery"). Supersedes [0001](0001-aps-cli-wraps-the-kit-scripts.md)
   for scaffolding and doctor. `aps check` and `aps add module` keep running the project's own scripts.
 - Date: 2026-12-23
 
@@ -173,22 +173,49 @@ Its parity test found four doctor.sh bugs, fixed in both:
 Lists in details are in byte order everywhere (hook scripts, actions, base images, the `:latest` files),
 not readdir or locale order.
 
-### 6. Distribution (design and config; no tags or releases are published by this work)
+### 6. Distribution, and scaffold.sh and doctor.sh as launchers (v0.15.0)
 
-- **GoReleaser (OSS)**: builds for linux, darwin and windows on amd64 and arm64; archives;
-  `checksums.txt`; an SPDX SBOM per archive with Syft (`sboms`; only installer and disk-image SBOMs are
-  Pro, [GoReleaser SBOMs](https://goreleaser.com/customization/sbom/)).
-- **A release workflow that runs only on `v*` tags**, with `id-token: write` and `attestations: write`,
-  attesting every file in `checksums.txt` with GitHub's `actions/attest`
-  ([GoReleaser attestations](https://goreleaser.com/customization/attestations/)); users verify with
-  `gh attestation verify --owner wanjala-dev <file>`
-  ([GitHub artifact attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds)).
-- **scaffold.sh** becomes a small launcher, or goes away if the skill can call `aps` directly (the
-  owner's decision, step 4). A launcher reads a pinned aps version and per-platform SHA-256 sums from the
-  kit, downloads the release archive into a cache, verifies the checksum (as `install-tools.sh` verifies
-  every tool) and, when `gh` is available, the attestation, then runs `aps new "$@"`. **While no release
-  exists**, it falls back to `go run ./cli/cmd/aps` from the checkout the skill already is, when a Go
-  toolchain is present, and otherwise stops with instructions; it never runs an unverified download.
+**aps is the only implementation.** `aps new` and `aps doctor` run the engine and doctor; scaffold.sh and
+doctor.sh are launchers that run the same code through hidden `aps __scaffold` and `aps __doctor`
+commands, which take their command lines verbatim (the legacy `<dir> python|common [name]` form,
+`--help` and `--version` included). SKILL.md keeps pointing at scaffold.sh and doctor.sh, so the skill
+works as before.
+
+**The launcher** (`skills/agentic-project-standard/aps-launch.sh`, sourced by both) gets aps for the kit's
+VERSION, in this order:
+1. `$APS_BIN`, when set;
+2. the release for VERSION, cached after it was verified;
+3. the release downloaded from GitHub (`aps_<version>_<os>_<arch>.tar.gz`), its SHA-256 checked against
+   the release's `checksums.txt`, and its build provenance with `gh attestation verify --repo
+   wanjala-dev/agentic-project-standard` when gh is installed and logged in; otherwise checksum only, with
+   a warning (`APS_REQUIRE_ATTESTATION=1` makes that an error);
+4. a build from the checkout the skill is, with Go 1.27 or later (cached; rebuilt incrementally);
+5. otherwise an error that says how to get it.
+A checksum or attestation failure stops; it never falls back to a build. A release that isn't published
+is remembered for an hour, so a checkout ahead of its release doesn't ask on every run. The kit used is
+always the one beside the launcher, so a checkout's own files are what get scaffolded. The `cli` self-test
+proves each path: the build in a checkout with Go (same tree as `aps new`), a release downloaded,
+verified, cached and run without Go, a tampered release refused with no fallback, and the message with
+neither Go nor a release.
+
+Why the checksum comes from the release and not from the repository: sums for a release can only be
+committed after the release exists, so the kit at that tag couldn't carry its own. The attestation is
+what ties a downloaded archive to this repository's release workflow; the checksum guards against a
+corrupted or swapped download.
+
+- **GoReleaser (OSS)** (`.goreleaser.yaml`): builds for linux, darwin and windows on amd64 and arm64
+  (`CGO_ENABLED=0`, `-trimpath`, commit timestamps for reproducible files, the version stamped from the
+  tag); archives named as the launcher expects; `checksums.txt`; an SPDX SBOM per archive with Syft (only
+  installer and disk-image SBOMs are Pro, [GoReleaser SBOMs](https://goreleaser.com/customization/sbom/)).
+  No Pro feature is used ([GoReleaser Pro](https://goreleaser.com/pro/)). Checked with `goreleaser check`
+  and a snapshot build (v2.20.5).
+- **A release workflow that runs only on `v*` tags** (`.github/workflows/release.yml`): it refuses a tag
+  that isn't the kit's VERSION, runs GoReleaser, then attests every file in `checksums.txt` with
+  `actions/attest` (`id-token: write`, `attestations: write`; [GoReleaser attestations](https://goreleaser.com/customization/attestations/),
+  [GitHub artifact attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds)).
+  Only the owner pushes tags; this work pushed none.
+- **Add-ons are the manifests that exist**: the `addons` option has no list; every
+  `stacks/python/addons/<name>.toml` is an add-on, and the error lists them.
 
 ### 7. scaffold.sh bugs the parity test found
 
@@ -223,12 +250,16 @@ normalizes nothing but the temporary directories' paths:
    repositories (clean scaffolds of every stack, each check's mistake planted, schema 1 and 2 stamps,
    repositories never scaffolded, OpenTofu ones included), each audited as text, as `--json` and from
    inside, byte for byte with the same exit code, plus the usage errors.
-4. The switch: `aps new` and `aps doctor` use the engine; scaffold.sh and doctor.sh become launchers or
-   are removed; GoReleaser config and the release workflow; VERSION.
+4. **The switch** (v0.15.0): `aps new` and `aps doctor` run the Go implementations; scaffold.sh and
+   doctor.sh are launchers (section 6); the bash implementations, the `omit` files and the parity tests
+   that compared against them are gone; add-ons come from the manifests; GoReleaser config and the
+   tag-only release workflow.
 
 ## Consequences
 
 - Adding a stack is adding files and a manifest; the engine doesn't change.
-- Until step 4, scaffold.sh and the manifests both describe the kit. The parity test and the schema
-  tests (modes, placeholders, omit lists) keep them in step.
+- Until step 4, scaffold.sh and the manifests both described the kit, kept in step by the parity tests.
+  Since step 4 there is one implementation; the schema tests (modes, placeholders, layer manifests) and
+  every self-test section, which scaffold through scaffold.sh and so through aps, guard it.
+- scaffold.sh and doctor.sh need aps: a published release (no Go needed) or Go 1.27+ in a checkout.
 - One more dependency in the binary: go-toml v2 (MIT), listed in TOOLS.md.

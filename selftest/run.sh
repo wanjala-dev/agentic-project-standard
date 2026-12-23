@@ -906,39 +906,58 @@ section_cli() {
     local total; total=$(go tool cover -func="$tmp/cli-cover.out" | awk '/^total:/ {gsub("%","",$3); print $3}')
     awk -v t="$total" 'BEGIN { exit (t + 0 >= 80) ? 0 : 1 }' && ok "unit and architecture tests pass with -race; coverage of internal/modules ${total}% (floor 80%)" || bad "coverage ${total}% is below the 80% floor"
   else bad "go test"; show_log; fi
-  # The Go engine against scaffold.sh: every pair of supported choices (a covering array), the fixed cases
-  # (existing files, interactive, legacy forms, every rejection), re-scaffolding, and the scaffold.sh bugs
-  # the engine fixes. Trees (paths, bytes, modes, empty directories), skipped lists, reports, exit codes.
-  if APS_PARITY=1 quiet go test -count=1 -v -run 'TestParity' ./cli/internal/modules/scaffolding/; then
-    ok "the Go engine matches scaffold.sh: $(grep -o '[0-9]* option sets cover every pair' "$tmp/last.log"), plus $(grep -c -- '^    --- PASS: TestParityCases/' "$tmp/last.log") fixed cases"
-  else bad "engine parity with scaffold.sh"; grep -E -- '--- FAIL|differs|only in|exit code|report' "$tmp/last.log" | head -40 | sed 's/^/        /'; fi
-  # The Go doctor against doctor.sh: clean scaffolds of every stack, each check's mistake planted, repos never
-  # scaffolded (an OpenTofu one included), usage errors; text and --json, byte for byte, and exit codes.
-  if APS_PARITY=1 quiet go test -count=1 -v -run 'TestDoctorParity' ./cli/internal/modules/doctor/; then
-    ok "the Go doctor matches doctor.sh: $(grep -c -- '^    --- PASS: TestDoctorParity/' "$tmp/last.log") repositories (text, --json, exit codes), plus usage errors"
-  else bad "doctor parity with doctor.sh"; grep -E -- '--- FAIL|differs' "$tmp/last.log" | head -20 | sed 's/^/        /'; fi
   quiet go build -o "$bin" ./cli/cmd/aps && ok "builds the aps binary" || { bad "go build"; show_log; return; }
 
-  echo "== cli: finding the kit"
+  echo "== cli: the kit"
   local v; v=$(cd "$tmp" && env -u APS_KIT_DIR "$bin" version --json)
-  [ "$(jq -r '.cli' <<<"$v")" = "$kitv" ] && ok "CLI version equals the kit's VERSION ($kitv)" || bad "aps version: $v"
-  (cd "$tmp" && env -u APS_KIT_DIR "$bin" doctor >/dev/null 2>&1); expect_exit "no kit to be found: usage error" 2 $?
-  [ "$(cd "$tmp" && env -u APS_KIT_DIR "$bin" doctor --json 2>/dev/null | jq -r 'has("error")')" = true ] && ok "with --json, the error is a JSON document on stdout" || bad "--json error document"
-  mkdir -p "$tmp/rel/bin" && cp "$bin" "$tmp/rel/bin/aps" && ln -s "$here/skills" "$tmp/rel/skills"
-  v=$(cd "$tmp" && env -u APS_KIT_DIR "$tmp/rel/bin/aps" version --json)
-  [ "$(jq -r '.kit + " " + .kit_source' <<<"$v")" = "$kitv executable" ] && ok "finds a kit shipped beside the binary (release-archive layout)" || bad "kit beside the binary: $v"
-  v=$(cd "$tmp" && APS_KIT_DIR="$here" "$tmp/rel/bin/aps" --kit "$here/skills/agentic-project-standard" version --json)
-  [ "$(jq -r '.kit_source' <<<"$v")" = flag ] && ok "--kit beats \$APS_KIT_DIR beats the binary's location" || bad "precedence: $v"
-  export APS_KIT_DIR="$here"
-
-  # The binary carries its kit: copied away from any checkout, with no kit to find, --engine go still scaffolds.
+  [ "$(jq -r '.cli + " " + .kit + " " + .kit_source' <<<"$v")" = "$kitv $kitv embedded" ] && ok "CLI version equals the kit's VERSION ($kitv), and the kit is the one embedded in aps" || bad "aps version: $v"
+  v=$(cd "$tmp" && APS_KIT_DIR="$here" "$bin" --kit "$here/skills/agentic-project-standard" version --json)
+  [ "$(jq -r '.kit_source' <<<"$v")" = flag ] && ok "--kit beats \$APS_KIT_DIR beats the embedded kit" || bad "precedence: $v"
+  (cd "$tmp" && "$bin" --kit "$tmp" doctor >/dev/null 2>&1); expect_exit "a --kit that isn't a kit: usage error" 2 $?
+  [ "$(cd "$tmp" && "$bin" --kit "$tmp" doctor --json 2>/dev/null | jq -r 'has("error")')" = true ] && ok "with --json, the error is a JSON document on stdout" || bad "--json error document"
+  # The binary carries its kit: copied away from any checkout, with no kit to find, it scaffolds.
   mkdir -p "$tmp/lonely" && cp "$bin" "$tmp/lonely/aps"
-  if (cd "$tmp/lonely" && env -u APS_KIT_DIR ./aps new --engine go --framework flask --addons postgres --ci gitlab "$p/embedded" >/dev/null 2>&1) \
+  if (cd "$tmp/lonely" && env -u APS_KIT_DIR ./aps new --framework flask --addons postgres --ci gitlab "$p/embedded" >/dev/null 2>&1) \
      && [ -f "$p/embedded/config/readiness.py" ] && [ "$(jq -r .template.source "$p/embedded/.agentic-standard.json")" = embedded ]; then
     ok "the aps binary scaffolds from the kit embedded in it (no checkout needed)"
   else bad "scaffolding from the embedded kit"; fi
 
-  echo "== cli: aps new is scaffold.sh"
+  echo "== cli: scaffold.sh and doctor.sh launch aps"
+  # With no release of this VERSION published, a checkout with Go builds aps once and runs it.
+  local lc="$tmp/launcher-cache" lr="$tmp/launcher-release" plat rel
+  APS_CACHE_DIR="$lc" APS_RELEASE_BASE_URL="file://$lr" quiet "$here/scaffold.sh" --lang none --ci none "$p/launched" \
+    && [ -x "$lc/aps/checkout/aps" ] && [ -f "$p/launched/scripts/check.sh" ] \
+    && ok "in a checkout with Go, scaffold.sh builds aps from the checkout and scaffolds" || { bad "launcher: build from the checkout"; show_log; }
+  # With no Go and no release, both stop with a message that says what to do.
+  # A PATH with the tools the launcher uses, and no go (or gh).
+  local nogo="$tmp/nogo-bin" t
+  mkdir -p "$nogo"
+  for t in bash sh env cat dirname uname mkdir mktemp rm mv touch find awk sed grep tar gzip curl sha256sum shasum; do
+    command -v "$t" >/dev/null 2>&1 && ln -sf "$(command -v "$t")" "$nogo/$t"
+  done
+  PATH="$nogo" APS_CACHE_DIR="$tmp/empty-cache" APS_RELEASE_BASE_URL="file://$lr" "$here/scaffold.sh" --lang none "$p/nogo" >"$tmp/last.log" 2>&1; rs=$?
+  [ "$rs" = 1 ] && grep -q 'Go 1.27 or later isn.t installed' "$tmp/last.log" && grep -q 'Install Go 1.27+ (https://go.dev/dl/)' "$tmp/last.log" && [ ! -e "$p/nogo" ] \
+    && ok "with no Go and no release, scaffold.sh fails (exit 1) and says how to get aps" || { bad "launcher without Go or a release (exit $rs)"; show_log; }
+  PATH="$nogo" APS_CACHE_DIR="$tmp/empty-cache" APS_RELEASE_BASE_URL="file://$lr" "$here/doctor.sh" . >"$tmp/last.log" 2>&1
+  expect_exit "with no Go and no release, doctor.sh fails as a usage error" 2 $?
+  # A release: downloaded, checked against checksums.txt, cached, run; a tampered one refused. (gh is kept
+  # logged out, so the attestation isn't checked: these archives come from this test, not from a release.)
+  case "$(uname -s)/$(uname -m)" in Linux/x86_64) plat=linux_amd64 ;; Linux/aarch64) plat=linux_arm64 ;; Darwin/arm64) plat=darwin_arm64 ;; Darwin/x86_64) plat=darwin_amd64 ;; esac
+  rel="$lr/v$kitv"; mkdir -p "$rel" "$tmp/relbin" && cp "$bin" "$tmp/relbin/aps"
+  (cd "$tmp/relbin" && tar -czf "$rel/aps_${kitv}_$plat.tar.gz" aps) && (cd "$rel" && aps_sum() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }; aps_sum "aps_${kitv}_$plat.tar.gz" > checksums.txt)
+  local gh_off=(env -u GH_TOKEN -u GITHUB_TOKEN GH_CONFIG_DIR="$tmp/no-gh")
+  "${gh_off[@]}" PATH="$nogo" APS_CACHE_DIR="$tmp/rel-cache" APS_RELEASE_BASE_URL="file://$lr" "$here/scaffold.sh" --lang none --ci none "$p/released" >"$tmp/last.log" 2>&1
+  [ -f "$p/released/scripts/check.sh" ] && [ -f "$tmp/rel-cache/aps/$kitv/$plat/.verified" ] && grep -q 'checksum verified; build provenance not verified' "$tmp/last.log" \
+    && ok "a release is downloaded, checked against its checksums.txt, cached and run (no Go needed)" || { bad "launcher: release download"; show_log; }
+  "${gh_off[@]}" PATH="$nogo" APS_CACHE_DIR="$tmp/rel-cache" APS_RELEASE_BASE_URL="file:///nowhere" "$here/doctor.sh" "$p/released" >/dev/null 2>&1
+  expect_exit "the cached release runs offline (doctor finds the unfilled AGENTS.md)" 1 $?
+  sed -i.bak 's/^./0/' "$rel/checksums.txt" && rm -f "$rel/checksums.txt.bak"
+  "${gh_off[@]}" APS_CACHE_DIR="$tmp/tampered-cache" APS_RELEASE_BASE_URL="file://$lr" "$here/scaffold.sh" --lang none "$p/tampered" >"$tmp/last.log" 2>&1; rs=$?
+  [ "$rs" = 1 ] && grep -q 'does not match the release.s checksums.txt' "$tmp/last.log" && [ ! -e "$p/tampered" ] && [ ! -e "$tmp/tampered-cache/aps/checkout" ] \
+    && ok "a release that doesn't match its checksum is refused, with no fallback to a build" || { bad "launcher: tampered release (exit $rs)"; show_log; }
+  export APS_KIT_DIR="$here"
+
+  echo "== cli: aps new is scaffold.sh (through the launcher, built from the checkout)"
   local i=0 opts same=true
   for opts in "--lang go --profile product --ci gitlab" \
               "--framework django --deploy k8s --agents claude,codex" \
@@ -956,7 +975,7 @@ section_cli() {
     fi
     [ "$(sed "s#$p/sh/#X/#" "$tmp/sh.out")" = "$(sed "s#$p/aps/#X/#" "$tmp/aps.out")" ] || { same=false; bad "aps new $opts: output differs"; }
   done
-  $same && ok "aps new writes the same files, modes and report as scaffold.sh ($i option sets)"
+  $same && ok "scaffold.sh (launched) and aps new write the same files, modes and report ($i option sets)"
   local js ja
   js=$("$here/scaffold.sh" --lang rust --addons postgres --json --dry-run "$p/dry/demo"; echo "exit=$?")
   ja=$("$bin" new --lang rust --addons postgres --json --dry-run "$p/dry/demo"; echo "exit=$?")
