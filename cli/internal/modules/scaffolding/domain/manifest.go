@@ -47,6 +47,12 @@ type Option struct {
 	// Manifest locates the layer that describes each value (a framework, an add-on): a path pattern
 	// in which ${value} is the value, e.g. "stacks/*/frameworks/${value}".
 	Manifest string `toml:"manifest"`
+	// Conflicts are options that can't be given with this one (an --iac project has no language stack);
+	// ConflictsError is the message, where ${given} lists the ones given. Sets fixes other answers when
+	// this option is chosen.
+	Conflicts      []string          `toml:"conflicts"`
+	ConflictsError string            `toml:"conflicts_error"`
+	Sets           map[string]string `toml:"sets"`
 }
 
 // CondValue is a value that applies when its condition holds.
@@ -63,10 +69,11 @@ type Rule struct {
 }
 
 // Phases are the points in resolution where rules run, in order:
+//   - project: when a project type (--iac) is chosen, before anything else is defaulted;
 //   - framework: after the framework is known (and its language inferred), before other defaults;
 //   - choices: after lang, profile, ci and deploy have their defaults and passed their value checks;
 //   - addon: for each add-on as it is added (the add-on's own requires), with ${addon} set.
-var Phases = []string{"framework", "choices", "addon"}
+var Phases = []string{"project", "framework", "choices", "addon"}
 
 // Prompt is one question of the interactive mode. Choices, when set, restrict the answer.
 type Prompt struct {
@@ -76,6 +83,9 @@ type Prompt struct {
 	Choices     []string `toml:"choices"`
 	When        Cond     `toml:"when"`
 	NoneIsEmpty bool     `toml:"none_is_empty"` // the answer "none" means an empty list
+	// Redirect sends an answer to another variable instead (answering "opentofu" to the language
+	// question chooses --iac opentofu and leaves the language unset).
+	Redirect map[string]string `toml:"redirect"`
 }
 
 // LayerRef places a layer in the copy order. Path may refer to ${lang}, ${framework}, ${ci} and, with
@@ -269,6 +279,9 @@ func (k *KitManifest) VarSchema() Schema {
 	for name, o := range k.Options {
 		if len(o.Values) > 0 {
 			s.Enums[name] = o.Values
+			if o.Default != "" && !contains(o.Values, o.Default) && !strings.Contains(o.Default, "${") {
+				s.Enums[name] = append(append([]string{}, o.Values...), o.Default) // "none" for --iac
+			}
 		}
 	}
 	if v, ok := s.Enums["addons"]; ok {
@@ -330,6 +343,11 @@ func (k *KitManifest) Check() error {
 		}
 		if !contains(PromptVars, p.Var) {
 			return fmt.Errorf("prompt[%d]: %q is not an answer a prompt can set", i, p.Var)
+		}
+		for answer, to := range p.Redirect {
+			if !contains(PromptVars, to) || !contains(p.Choices, answer) {
+				return fmt.Errorf("prompt[%d]: redirect %s -> %s needs a choice and an answer a prompt can set", i, answer, to)
+			}
 		}
 	}
 	for i, l := range k.Layers {

@@ -476,6 +476,11 @@ func TestParityCases(t *testing.T) {
 		"--python 3", "--python 2.7", "--line-length abc", "--name Bad", "--addons bogus", "--addons ai",
 		"--lang none --addons celery", "--framework flask --addons django", "--agents bogus", "--bogus",
 		"--framework django --lang go", "--addons django --lang none", "--addons celery,ai",
+		// --iac (an infrastructure repo): its value, the app options it refuses, its CI rule. The
+		// OpenTofu layer itself is ported in the next step; until then only rejections are compared.
+		"--iac terraform", "--iac bogus --lang go", "--iac opentofu --lang python", "--iac opentofu --ddd --module x/y",
+		"--iac opentofu --framework django --addons celery --deploy k8s --no-ai", "--iac opentofu --ci gitlab",
+		"--iac opentofu --ci jenkins",
 	} {
 		cases = append(cases, pcase{name: "rejects " + bad, args: split(bad), noTree: true})
 	}

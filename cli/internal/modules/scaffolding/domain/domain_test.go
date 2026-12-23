@@ -272,8 +272,15 @@ func miniKit(t *testing.T) *Kit {
 				"ai_attribution": attr, "python": {Pattern: `^3\.[0-9]+$`, Default: "3.14", Error: "bad python"},
 				"line_length": {Pattern: `^[0-9]+$`, Error: "bad length"}, "name": {Pattern: `^[a-z]+$`, Error: "bad name '${value}'"},
 				"module": {Default: "example.com/${name}"},
+				"iac": {
+					Values: []string{"tofu"}, Default: "none", Error: "bad iac '${value}'", Conflicts: []string{"--lang", "--framework"},
+					ConflictsError: "${iac} can't take ${given}", Sets: map[string]string{"lang": "none", "framework": "none", "deploy": "none", "ddd": "false"},
+				},
 			},
-			Rules: []Rule{{Phase: "choices", When: Cond{"deploy": "k8s", "lang": "none"}, Error: "no k8s for ${lang}"}},
+			Rules: []Rule{
+				{Phase: "choices", When: Cond{"deploy": "k8s", "lang": "none"}, Error: "no k8s for ${lang}"},
+				{Phase: "project", When: Cond{"ci_not": []any{"", "github"}}, Error: "${iac} needs github"},
+			},
 			Layers: []LayerRef{
 				{Path: "stacks/${lang}/frameworks/${framework}", When: Cond{"framework_not": "none"}},
 				{Path: "stacks/${lang}", When: Cond{"lang_not": "none"}},
@@ -378,12 +385,19 @@ func TestResolveAndPlan(t *testing.T) {
 		"--ci x":                      "bad 'x'",
 		"--deploy x":                  "bad 'x'",
 		"--ai-attribution x":          "bad 'x'",
+		"--iac x":                     "bad iac 'x'",
+		"--iac tofu --framework web --lang python": "tofu can't take --framework --lang",
+		"--iac tofu --ci none":                     "tofu needs github",
 	} {
 		_, err := resolve(t, k, strings.Fields(args)...)
 		var ue *UsageError
 		if !errors.As(err, &ue) || ue.Msg != msg {
 			t.Errorf("%s: got %v, want %q", args, err, msg)
 		}
+	}
+	a, err = resolve(t, k, "--iac", "tofu", "--profile", "product", "--no-ddd")
+	if err != nil || a.Lang != "none" || a.Framework != "none" || a.Deploy != "none" || a.DDD || a.IAC != "tofu" || a.StackLine() != "iac/tofu on AWS" {
+		t.Errorf("--iac: %+v %v", a, err)
 	}
 	delete(k.Layers, "stacks/python")
 	a, _ = resolve(t, k)

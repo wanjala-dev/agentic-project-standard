@@ -214,7 +214,7 @@ func (s *Service) prompt(k *domain.Kit, o *domain.Options, r Request) error {
 	}
 	in := bufio.NewReader(r.Stdin)
 	fields := map[string]*string{
-		"target": &o.Target, "lang": &o.Lang, "framework": &o.Framework, "addons": &o.Addons,
+		"target": &o.Target, "lang": &o.Lang, "iac": &o.IAC, "framework": &o.Framework, "addons": &o.Addons,
 		"profile": &o.Profile, "ci": &o.CI, "deploy": &o.Deploy, "name": &o.Name, "module": &o.Module,
 	}
 	for _, p := range k.Manifest.Prompts {
@@ -256,6 +256,9 @@ func (s *Service) prompt(k *domain.Kit, o *domain.Options, r Request) error {
 			if len(p.Choices) == 0 || contains(p.Choices, answer) {
 				if p.NoneIsEmpty && answer == "none" {
 					answer = ""
+				}
+				if to, ok := p.Redirect[answer]; ok {
+					*fields[to], answer = answer, ""
 				}
 				*fields[p.Var] = answer
 				break

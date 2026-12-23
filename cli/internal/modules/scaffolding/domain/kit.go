@@ -10,7 +10,7 @@ import (
 
 // layerVars maps the variables a layer path may use to the option whose values they take.
 var layerVars = map[string]string{
-	"lang": "lang", "framework": "framework", "ci": "ci", "addon": "addons", "agent": "agents",
+	"lang": "lang", "iac": "iac", "framework": "framework", "ci": "ci", "addon": "addons", "agent": "agents",
 }
 
 // CandidateLayerPaths expands every layer path in kit.toml over the values of the options it refers to:
@@ -23,7 +23,7 @@ func (k *KitManifest) CandidateLayerPaths() ([]string, error) {
 		for _, ref := range Refs(l.Path) {
 			opt, ok := layerVars[ref]
 			if !ok {
-				return nil, fmt.Errorf("layer %s: ${%s} can't be used in a layer path (use lang, framework, ci, addon, agent)", l.Path, ref)
+				return nil, fmt.Errorf("layer %s: ${%s} can't be used in a layer path (use lang, iac, framework, ci, addon, agent)", l.Path, ref)
 			}
 			var next []string
 			for _, p := range paths {

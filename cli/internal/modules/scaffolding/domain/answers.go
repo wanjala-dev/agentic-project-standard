@@ -13,7 +13,7 @@ import (
 // kit.toml's values and the per-item variables (addon, agent).
 var StringVars = []string{
 	// answers
-	"lang", "framework", "profile", "ci", "deploy", "ai_attribution", "python", "line_length",
+	"lang", "iac", "framework", "profile", "ci", "deploy", "ai_attribution", "python", "line_length",
 	"name", "module", "ddd", "no_ai",
 	// derived
 	"k8s_name", "stack_line", "python_nodot", "kit_version",
@@ -24,17 +24,18 @@ var ListVars = []string{"addons", "agents"}
 
 // RequiredOptions must be defined in kit.toml: the engine validates and defaults each of them.
 var RequiredOptions = []string{
-	"lang", "framework", "addons", "profile", "ci", "deploy", "agents", "ai_attribution", "python",
+	"lang", "iac", "framework", "addons", "profile", "ci", "deploy", "agents", "ai_attribution", "python",
 	"line_length", "name", "module",
 }
 
 // PromptVars are the answers an interactive prompt can set.
-var PromptVars = []string{"target", "lang", "framework", "addons", "profile", "ci", "deploy", "name", "module"}
+var PromptVars = []string{"target", "lang", "iac", "framework", "addons", "profile", "ci", "deploy", "name", "module"}
 
 // Options are the raw choices as given on the command line (or by prompts): "" means not given.
 type Options struct {
 	Target        string
 	Lang          string
+	IAC           string // an infrastructure project type instead of an app ("" = none)
 	Framework     string
 	Addons        string // comma list as typed
 	NoAI          bool
@@ -53,12 +54,14 @@ type Options struct {
 	Interactive   bool
 	ShowVersion   bool
 	ShowHelp      bool
+	Given         []string // the options given, in order (an --iac project refuses the app options)
 }
 
 // Answers are the resolved, validated choices a project is scaffolded with.
 type Answers struct {
 	Target        string // as resolved: absolute once the directory exists, else as given
 	Lang          string
+	IAC           string // "none" for an app
 	Framework     string
 	Addons        []string // the user's add-ons in their order, then the ones the framework implies
 	Implied       []string // the add-ons the framework added (shown in the report)
@@ -90,6 +93,9 @@ func K8sName(name string) string {
 // StackLine is the stack as AGENTS.md and the report show it: lang[/framework][ + add-ons], leaving out
 // the django add-on (it is the django framework).
 func (a *Answers) StackLine() string {
+	if a.IAC != "" && a.IAC != "none" {
+		return "iac/" + a.IAC + " on AWS"
+	}
 	s := a.Lang
 	if a.Framework != "none" {
 		s += "/" + a.Framework
@@ -110,7 +116,7 @@ func (a *Answers) StackLine() string {
 func (a *Answers) Vars(kitVersion string) Vars {
 	return Vars{
 		Str: map[string]string{
-			"lang": a.Lang, "framework": a.Framework, "profile": a.Profile, "ci": a.CI, "deploy": a.Deploy,
+			"lang": a.Lang, "iac": a.IAC, "framework": a.Framework, "profile": a.Profile, "ci": a.CI, "deploy": a.Deploy,
 			"ai_attribution": a.AIAttribution, "python": a.Python, "line_length": a.LineLength,
 			"name": a.Name, "module": a.Module, "ddd": fmt.Sprint(a.DDD), "no_ai": fmt.Sprint(a.NoAI),
 			"k8s_name": K8sName(a.Name), "stack_line": a.StackLine(),
@@ -154,7 +160,7 @@ func ParseArgs(args []string) (Options, error) {
 		return o, nil
 	}
 	str := map[string]*string{
-		"--lang": &o.Lang, "--framework": &o.Framework, "--addons": &o.Addons, "--profile": &o.Profile,
+		"--lang": &o.Lang, "--iac": &o.IAC, "--framework": &o.Framework, "--addons": &o.Addons, "--profile": &o.Profile,
 		"--ci": &o.CI, "--deploy": &o.Deploy, "--agents": &o.Agents, "--name": &o.Name, "--module": &o.Module,
 		"--ai-attribution": &o.AIAttribution, "--python": &o.Python, "--line-length": &o.LineLength,
 	}
@@ -165,6 +171,9 @@ func ParseArgs(args []string) (Options, error) {
 	for rest := args; len(rest) > 0; {
 		a := rest[0]
 		rest = rest[1:]
+		if _, ok := str[a]; ok || flags[a] != nil || a == "--ddd" || a == "--no-ddd" {
+			o.Given = append(o.Given, a)
+		}
 		if p, ok := str[a]; ok {
 			if len(rest) == 0 {
 				return o, usagef("option %s needs a value", a)

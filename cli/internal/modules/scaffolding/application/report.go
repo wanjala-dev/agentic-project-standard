@@ -62,8 +62,8 @@ func (r *Report) WriteJSON(w io.Writer) error {
 	if skipped == nil {
 		skipped = []string{}
 	}
-	_, err := fmt.Fprintf(w, `{"name": "%s", "version": "%s", "target": "%s", "lang": "%s", "framework": "%s", "addons": %s, "profile": "%s", "ci": "%s", "deploy": "%s", "ddd": %t, "agents": %s, "dry_run": %t, "git": "%s", "copied": %s, "skipped": %s, "next": %s}`+"\n",
-		jstr(a.Name), jstr(r.KitVersion), jstr(a.Target), a.Lang, a.Framework, jarr(a.Addons), a.Profile, a.CI, a.Deploy, a.DDD,
+	_, err := fmt.Fprintf(w, `{"name": "%s", "version": "%s", "target": "%s", "lang": "%s", "framework": "%s", "iac": "%s", "addons": %s, "profile": "%s", "ci": "%s", "deploy": "%s", "ddd": %t, "agents": %s, "dry_run": %t, "git": "%s", "copied": %s, "skipped": %s, "next": %s}`+"\n",
+		jstr(a.Name), jstr(r.KitVersion), jstr(a.Target), a.Lang, a.Framework, a.IAC, jarr(a.Addons), a.Profile, a.CI, a.Deploy, a.DDD,
 		jarr(a.Agents), a.DryRun, jstr(r.Git), jarr(r.Copied), jarr(skipped), jarr(r.Next))
 	if err != nil {
 		return fmt.Errorf("writing JSON: %w", err)
@@ -126,7 +126,7 @@ func Stamp(a *domain.Answers, version string, embedded bool, revision string) []
 		revision = "" // the binary's revision says nothing about a kit directory
 	}
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "{\n  \"standard\": \"agentic-project-standard\",\n  \"version\": \"%s\",\n  \"lang\": \"%s\",\n  \"framework\": \"%s\",\n", version, a.Lang, a.Framework)
+	fmt.Fprintf(&b, "{\n  \"standard\": \"agentic-project-standard\",\n  \"version\": \"%s\",\n  \"lang\": \"%s\",\n  \"framework\": \"%s\",\n  \"iac\": \"%s\",\n", version, a.Lang, a.Framework, a.IAC)
 	fmt.Fprintf(&b, "  \"addons\": %s,\n  \"profile\": \"%s\",\n  \"ci\": \"%s\",\n  \"deploy\": \"%s\",\n  \"ddd\": %t,\n  \"agents\": %s,\n",
 		jarr(a.Addons), a.Profile, a.CI, a.Deploy, a.DDD, jarr(a.Agents))
 	fmt.Fprintf(&b, "  \"schema\": %d,\n", StampSchema)

@@ -2,7 +2,7 @@
 
 - Status: accepted; built in steps (see "Delivery"). Supersedes [0001](0001-aps-cli-wraps-the-kit-scripts.md)
   for scaffolding and doctor. `aps check` and `aps add module` keep running the project's own scripts.
-- Date: 2026-12-22
+- Date: 2026-12-23
 
 ## Context
 
@@ -179,8 +179,7 @@ kit's, so it no longer needs a checkout.
 
 ### 7. scaffold.sh bugs the parity test found
 
-The engine fixes them; scaffold.sh gets the same fixes as soon as it may change (it is being edited in
-parallel for `--iac opentofu`). Each is proven in `TestParityKnownBashBugs`, and the comparison
+The engine fixes them; scaffold.sh gets the same fixes in step 2. Each is proven in `TestParityKnownBashBugs`, and the comparison
 normalizes only these:
 1. A file two layers provide that already exists is listed twice in `skipped`.
 2. A choice rejected after the target directory is created (name, add-on, agent) leaves an empty directory.
@@ -195,9 +194,11 @@ normalizes only these:
 
 1. **Manifest schema, engine, embedding** (this change): the common layers and the whole Python stack
    (Django, Flask, every add-on, k8s, every CI) and `--lang none`, without touching scaffold.sh or
-   doctor.sh. Preview: `aps new --engine go`. Parity: a seeded covering array over 11 dimensions (every
-   pair of supported values, 57 option sets), 36 fixed cases (existing files, interactive answers, legacy
-   forms, every rejection), re-scaffolding, in the `cli` self-test section.
+   doctor.sh. Preview: `aps new --engine go`. The engine already parses and checks `--iac` (its value,
+   the app options it refuses, its CI rule) with scaffold.sh's messages; the OpenTofu layer itself is
+   ported in step 2. Parity: a seeded covering array over 11 dimensions (every pair of supported values,
+   57 option sets), 43 fixed cases (existing files, interactive answers, legacy forms, every rejection,
+   `--iac` included), re-scaffolding, in the `cli` self-test section.
 2. The remaining stacks, frameworks, deploy targets and CI variants (OpenTofu included), the Go
    starter's `go.mod.tmpl`, the scaffold.sh fixes above; parity for every combination of the core
    self-test's leftover scan and the cli section's option sets.

@@ -23,6 +23,14 @@ values = ["python", "typescript", "go", "rust", "ruby", "none"]
 default = "python"
 error = "unknown --lang '${value}' (choose: python typescript go rust ruby none)"
 
+[option.iac]   # an infrastructure repo instead of an app: a project type of its own
+values = ["opentofu"]
+default = "none"
+error = "unknown --iac '${value}' (choose: opentofu)"
+conflicts = ["--lang", "--no-ai", "--framework", "--addons", "--deploy", "--ddd", "--module"]
+conflicts_error = "--iac ${iac} is a project type of its own and can't be combined with ${given} (an infrastructure repo has no language stack, framework, add-ons, deploy target or DDD docs)"
+sets = { lang = "none", framework = "none", deploy = "none", ddd = "false" }
+
 [option.framework]
 values = ["none", "django", "flask", "encore", "rails"]
 defaults = [{ when = { lang = "ruby" }, value = "rails" }]   # Ruby is supported through Rails
@@ -76,6 +84,11 @@ error = "project name '${value}' must be lowercase letters, digits, . _ -"
 [option.module]
 default = "example.com/${name}"
 
+[[rule]]   # ci is the raw value here ("" = the default, github)
+phase = "project"
+when = { ci_not = ["", "github", "none"] }
+error = "--iac ${iac} supports --ci github or none for now (GitLab and Buildkite pipelines are planned)"
+
 [[rule]]
 phase = "framework"
 when = { lang = "ruby", framework = "none" }
@@ -96,9 +109,10 @@ default = "./my-service"
 
 [[prompt]]
 var = "lang"
-text = "Language"
+text = "Language, or opentofu for an infrastructure repo"
 default = "python"
-choices = ["python", "typescript", "go", "rust", "ruby", "none"]
+choices = ["python", "typescript", "go", "rust", "ruby", "none", "opentofu"]
+redirect = { opentofu = "iac" }
 
 [[prompt]]
 var = "framework"
@@ -123,7 +137,7 @@ choices = ["none", "encore"]
 
 [[prompt]]
 var = "addons"
-when = { lang_not = "python" }
+when = { lang_not = "python", iac = "" }
 text = "Add-ons: postgres, or 'none'"
 default = "none"
 none_is_empty = true
@@ -136,13 +150,21 @@ choices = ["prototype", "service", "product"]
 
 [[prompt]]
 var = "ci"
+when = { iac = "" }
 text = "CI system"
 default = "github"
 choices = ["github", "gitlab", "buildkite", "none"]
 
 [[prompt]]
+var = "ci"
+when = { iac_not = "" }
+text = "CI system"
+default = "github"
+choices = ["github", "none"]
+
+[[prompt]]
 var = "deploy"
-when = { lang_not = "none" }
+when = { lang_not = "none", iac = "" }
 text = "Deploy target"
 default = "none"
 choices = ["none", "k8s"]
@@ -179,6 +201,10 @@ when = { framework_not = "none", lang = "python" }
 [[layer]]
 path = "stacks/${lang}"
 when = { lang_not = "none" }
+
+[[layer]]   # an infrastructure repo's files (--iac)
+path = "stacks/iac-${iac}"
+when = { iac_not = "none" }
 
 [[layer]]
 path = "stacks/python/addons/${addon}"
@@ -218,7 +244,11 @@ optional = true
 
 [[layer]]
 path = "ci/${ci}/${lang}"
-when = { ci_not = "none" }
+when = { ci_not = "none", iac = "none" }
+
+[[layer]]   # an infrastructure repo's pipeline replaces the language's
+path = "ci/${ci}/iac-${iac}"
+when = { ci_not = "none", iac_not = "none" }
 
 [[layer]]   # Dependabot is GitHub-only; everywhere else, Renovate
 path = "ci/renovate"

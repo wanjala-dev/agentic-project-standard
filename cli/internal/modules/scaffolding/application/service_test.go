@@ -128,8 +128,8 @@ func TestScaffoldPromptsOnATerminal(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("exit %d: %s", r.code, r.stderr)
 	}
-	if !strings.Contains(r.stderr, "Language [python/typescript/go/rust/ruby/none] (default: python): ") ||
-		!strings.Contains(r.stderr, "Project name (default: p): ") || !strings.Contains(r.stdout, "choose one of: python") {
+	if !strings.Contains(r.stderr, "Language, or opentofu for an infrastructure repo [python/typescript/go/rust/ruby/none/opentofu] (default: python): ") ||
+		!strings.Contains(r.stderr, "Project name (default: p): ") || !strings.Contains(r.stdout, "choose one of: python typescript go rust ruby none opentofu") {
 		t.Errorf("prompts:\n%s\n%s", r.stderr, r.stdout)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "p", "scripts", "check.sh")); err != nil {
@@ -171,9 +171,9 @@ func TestScaffoldErrors(t *testing.T) {
 }
 
 func TestStampKeepsSchema1First(t *testing.T) {
-	a := &domain.Answers{Lang: "python", Framework: "none", Addons: []string{}, Profile: "service", CI: "github", Deploy: "none", Agents: []string{"claude"}, Name: "n"}
+	a := &domain.Answers{Lang: "python", Framework: "none", IAC: "none", Addons: []string{}, Profile: "service", CI: "github", Deploy: "none", Agents: []string{"claude"}, Name: "n"}
 	s := string(application.Stamp(a, "1.0.0", false, "rev"))
-	want := "{\n  \"standard\": \"agentic-project-standard\",\n  \"version\": \"1.0.0\",\n  \"lang\": \"python\",\n  \"framework\": \"none\",\n  \"addons\": [],\n  \"profile\": \"service\",\n  \"ci\": \"github\",\n  \"deploy\": \"none\",\n  \"ddd\": false,\n  \"agents\": [\"claude\"],\n  \"schema\": 2,\n"
+	want := "{\n  \"standard\": \"agentic-project-standard\",\n  \"version\": \"1.0.0\",\n  \"lang\": \"python\",\n  \"framework\": \"none\",\n  \"iac\": \"none\",\n  \"addons\": [],\n  \"profile\": \"service\",\n  \"ci\": \"github\",\n  \"deploy\": \"none\",\n  \"ddd\": false,\n  \"agents\": [\"claude\"],\n  \"schema\": 2,\n"
 	if !strings.HasPrefix(s, want) || !strings.Contains(s, `"source": "directory", "revision": ""`) {
 		t.Errorf("stamp:\n%s", s)
 	}

@@ -110,7 +110,47 @@ func Resolve(k *Kit, o Options, absTarget func(string) string) (*Answers, error)
 	r := &resolver{k: k, o: o}
 	a := &r.a
 	a.Lang, a.Framework, a.NoAI, a.DryRun, a.JSON = o.Lang, o.Framework, o.NoAI, o.DryRun, o.JSON
-	a.Addons, a.Agents = []string{}, []string{}
+	a.Addons, a.Agents, a.IAC, a.CI = []string{}, []string{}, "none", o.CI
+	ddd := o.DDD
+
+	// a project type of its own (--iac): its value, the app options it refuses, its rules, what it fixes
+	if o.IAC != "" {
+		opt := k.Manifest.Options["iac"]
+		a.IAC = o.IAC
+		if err := r.check("iac", o.IAC); err != nil {
+			return nil, err
+		}
+		var given []string
+		for _, g := range o.Given {
+			if contains(opt.Conflicts, g) {
+				given = append(given, g)
+			}
+		}
+		if len(given) > 0 {
+			msg, err := Interpolate(opt.ConflictsError, r.varsNow().with("given", strings.Join(given, " ")), nil)
+			if err != nil {
+				return nil, err
+			}
+			return nil, &UsageError{Msg: msg}
+		}
+		if err := r.rules("project", nil); err != nil {
+			return nil, err
+		}
+		for name, v := range opt.Sets {
+			switch name {
+			case "lang":
+				a.Lang = v
+			case "framework":
+				a.Framework = v
+			case "deploy":
+				o.Deploy = v
+			case "ddd":
+				ddd = v
+			default:
+				return nil, fmt.Errorf("option.iac.sets: %s can't be set", name)
+			}
+		}
+	}
 
 	// framework, and the language it implies
 	var err error
@@ -176,11 +216,11 @@ func Resolve(k *Kit, o Options, absTarget func(string) string) (*Answers, error)
 			return nil, err
 		}
 	}
-	switch o.DDD {
+	switch ddd {
 	case "":
 		a.DDD = a.Profile == "product"
 	default:
-		a.DDD = o.DDD == "true"
+		a.DDD = ddd == "true"
 	}
 
 	// target and name

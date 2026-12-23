@@ -13,21 +13,23 @@ scaffold (it never overwrites) and merge the files it lists as skipped, then upd
     which choices, implied add-ons and checks. `kit.toml` holds the options, rules, prompts, layer order and
     next steps. Schema 1, decoded strictly and validated (conditions, references, globs, regular expressions).
   - The engine (`cli/internal/modules/scaffolding`) covers the common layers, the whole Python stack (Django,
-    Flask, every add-on, `--deploy k8s`, every CI) and `--lang none`. Try it with `aps new --engine go`;
-    `aps new` still runs scaffold.sh. Other stacks say they aren't ported yet.
+    Flask, every add-on, `--deploy k8s`, every CI) and `--lang none`, and checks `--iac` as scaffold.sh does.
+    Try it with `aps new --engine go`; `aps new` still runs scaffold.sh. Other stacks and the OpenTofu layer
+    say they aren't ported yet.
   - The kit is embedded in the binary: `go.mod` moved to the repository root so `go:embed` can reach
     `skills/`. Build with `go build ./cli/cmd/aps` from the root (or `go build ./cmd/aps` in `cli/`, as
     before). `--kit` and `$APS_KIT_DIR` still pick a kit directory.
-  - Engine-written stamps are schema 2: schema 1's keys first, then `answers` and `template` (the kit version,
+  - Engine-written stamps are schema 2: schema 1's keys first (`iac` included), then `answers` and `template` (the kit version,
     embedded or a directory, and the build's revision), for a future `aps upgrade`.
   - Parity with scaffold.sh is tested: a seeded covering array of 57 option sets (every pair of supported
-    values over 11 dimensions), 36 fixed cases and re-scaffolding, comparing trees (paths, bytes, modes, empty
+    values over 11 dimensions), 43 fixed cases and re-scaffolding, comparing trees (paths, bytes, modes, empty
     directories), skipped lists, reports and errors. It found six scaffold.sh bugs, fixed in the engine and
     listed in the ADR; scaffold.sh gets the same fixes in the next step.
 - **An `aps` banner** above `aps`, `aps --help` and `aps version`: plain ASCII, on a terminal only. Never with
   `--json`, when piped or redirected, in CI (`CI` set), or with `NO_COLOR` or `APS_NO_BANNER` set.
 - `starter/common/scripts/_check_lib.sh` is executable in the kit, as every project already got it.
 - Self-test `cli`: runs the parity test and scaffolds from a binary copied away from any checkout.
+- Scaffolded projects get the same files as in 0.11.0; only the version stamp moves to 0.12.0.
 ## 0.11.0
 - **`--iac opentofu`: infrastructure as code as its own project type** (phase 1: AWS, GitHub CI). It
   scaffolds a standalone OpenTofu repo, not infrastructure for the kit's apps, and can't be combined with

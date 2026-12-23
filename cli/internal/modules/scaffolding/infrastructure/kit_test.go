@@ -24,6 +24,7 @@ import (
 var notPorted = map[string]bool{
 	"stacks/go": true, "stacks/rust": true, "stacks/ruby": true, "stacks/typescript": true,
 	"stacks/ruby/frameworks/rails": true, "stacks/typescript/frameworks/encore": true,
+	"stacks/iac-opentofu": true, "ci/github/iac-opentofu": true,
 	"starter/deploy-k8s-encore": true, "starter/deploy-k8s-rails": true,
 	"ci/github/go": true, "ci/github/rust": true, "ci/github/ruby": true, "ci/github/typescript": true,
 	"ci/gitlab/go": true, "ci/gitlab/rust": true, "ci/gitlab/ruby": true, "ci/gitlab/typescript": true, "ci/gitlab/typescript-encore": true,
