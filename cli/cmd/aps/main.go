@@ -31,7 +31,7 @@ import (
 // version is released together with the kit, so it equals the kit's VERSION file (the self-test checks
 // this). It is a variable only so a release build can stamp it with -ldflags "-X main.version=...";
 // nothing assigns it at run time.
-var version = "0.17.1"
+var version = "0.18.0"
 
 // env is the process environment main hands to run, so tests can supply their own.
 type env struct {

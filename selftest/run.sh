@@ -325,6 +325,26 @@ section_core() {
   wired "claude config"  '.hooks.PreToolUse[].hooks[].command' .claude/settings.json "CLAUDE_PROJECT_DIR=$p" \
     "$(jq -n --arg d "$p" '{tool_name:"Bash",tool_input:{command:"git push origin main"},cwd:$d}')" "$(jq -n --arg d "$p" '{tool_name:"Bash",tool_input:{command:"git push origin feat/x"},cwd:$d}')"
   [ -f .claude/agents/reviewer.md ] && [ -f .claude/commands/review.md ] && [ -f .claude/commands/new-module.md ] && ok "reviewer subagent and /review, /new-module commands are present"
+  local c f okcmd=true
+  for c in pr adr feature; do
+    [ "$(head -1 ".claude/commands/$c.md" 2>/dev/null)" = "---" ] && grep -q '^description: ' ".claude/commands/$c.md" && grep -q '^Don.t:$' ".claude/commands/$c.md" \
+      || { okcmd=false; bad "/$c command missing, or without its frontmatter or don't-list"; }
+  done; $okcmd && ok "/pr, /adr and /feature commands are present, each with frontmatter and a don't-list"
+  # Every repo path the commands name must exist in the scaffold, except placeholders (NNNN) and the ones
+  # they only use "if it exists".
+  okcmd=true; local bt='`'
+  while IFS= read -r f; do
+    f="${f%/}"
+    case "$f" in *NNNN*|docs/domain/glossary.md|docs/architecture/context-map.md|scripts/new-module.sh) continue ;; esac
+    [ -e "$f" ] || { okcmd=false; bad "/pr, /adr or /feature names $f, which the scaffold doesn't have"; }
+  done < <(grep -ohE "${bt}(AGENTS[.]md|(scripts|docs)/[^${bt}<* ]*)" .claude/commands/pr.md .claude/commands/adr.md .claude/commands/feature.md | tr -d "$bt" | sort -u)
+  $okcmd && ok "every path the /pr, /adr and /feature commands name exists in a scaffolded project"
+  grep -q '^Enforced by: ' docs/adr/template.md && grep -q 'attribution' AGENTS.md && grep -q 'gh pr create --draft' .claude/commands/pr.md \
+    && ok "the ADR template has an Enforced by line, and AGENTS.md has the attribution line /pr reads" || bad "ADR Enforced-by line or AGENTS.md attribution line missing"
+  grep -q 'disprove' .claude/agents/reviewer.md && [ "$(sed -n 's/^tools: //p' .claude/agents/reviewer.md)" = "Read, Glob, Grep, Bash" ] \
+    && ok "the reviewer disproves findings before reporting, with read-only tools" || bad "reviewer prompt or tools changed"
+  [ -f "$tmp/core/iac-json/.claude/commands/pr.md" ] && [ -f "$tmp/core/iac-json/.claude/commands/adr.md" ] && [ ! -e "$tmp/core/iac-json/.claude/commands/feature.md" ] \
+    && ok "an --iac repo gets /pr and /adr but not /feature (it has no modules)" || bad "--iac commands"
   scaffold --lang none --agents claude,codex "$tmp/core/agents" && [ -d "$tmp/core/agents/.codex" ] && [ ! -e "$tmp/core/agents/.cursor" ] && [ ! -e "$tmp/core/agents/.gemini" ] && ok "--agents limits which agent configs are written"
 
   echo "== core: worktree claims"

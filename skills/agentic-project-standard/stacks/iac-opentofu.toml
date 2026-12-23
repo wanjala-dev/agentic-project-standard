@@ -3,8 +3,9 @@ schema = 1
 description = "Infrastructure as code: OpenTofu on AWS"
 tree = "files"
 executable = ["scripts/*.sh"]
-# No image and no app modules: the common kit's container and module pieces are left out.
-omit = [".dockerignore", "scripts/container.sh", ".claude/commands/new-module.md"]
+# No image and no app modules: the common kit's container and module pieces (and /feature, which builds
+# inside a module) are left out.
+omit = [".dockerignore", "scripts/container.sh", ".claude/commands/new-module.md", ".claude/commands/feature.md"]
 files = [{ src = "RULES.md", dest = ".claude/rules/opentofu.md" }]
 
 [values]
