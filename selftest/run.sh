@@ -428,7 +428,12 @@ section_django() {
   command -v uv >/dev/null 2>&1 || { skip "django (uv not installed)"; return; }
   command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 || { skip "django (docker not running: the suite needs Postgres)"; return; }
   local p="$tmp/dj" pre="selftest-dj-$$"; scaffold --framework django --deploy k8s --name demo "$p"; cd "$p" || return
-  grep -q 'added for django: postgres celery' "$tmp/scaffold.log" && ok "--framework django brings the postgres and celery add-ons" || bad "implied add-ons"
+  grep -q 'added for django: postgres celery ai' "$tmp/scaffold.log" && ok "--framework django brings the postgres, celery and ai add-ons" || bad "implied add-ons"
+  [ -f components/knowledge/application/use_cases/answer.py ] && [ -f infrastructure/persistence/knowledge/migrations/0002_checkpoints.py ] && [ -f .claude/rules/ai.md ] \
+    && grep -q '"langgraph>=' pyproject.toml && ok "ai add-on: the knowledge module, its persistence app and migrations, LangGraph, and its rules" || bad "ai add-on files"
+  "$here/scaffold.sh" --framework django --no-ai --name noai "$tmp/dj-noai" >/dev/null 2>&1
+  [ ! -e "$tmp/dj-noai/components/knowledge" ] && [ ! -e "$tmp/dj-noai/infrastructure/persistence/knowledge" ] && ! grep -qE '"(langgraph|langchain-core|pgvector)>=' "$tmp/dj-noai/pyproject.toml" \
+    && ok "--no-ai leaves the ai add-on out entirely (no module, no dependencies)" || bad "--no-ai"
   [ -f config/settings/base.py ] && [ -f config/settings/local.py ] && [ -f config/settings/dev.py ] && [ -f config/settings/test.py ] && [ -f config/settings/prod.py ] \
     && [ ! -e components/main.py ] && [ -f compose.yml ] && [ -f .env.example ] && [ ! -e .env ] \
     && ok "settings per environment (base, local, dev, test, prod), compose.yml and .env.example; no stdlib server" || bad "django layout"
@@ -444,8 +449,11 @@ section_django() {
   local env_args=(--network "$svc_net" -e "DATABASE_URL=postgresql://app:local-only@$pre-pg:5432/app" -e "REDIS_URL=redis://$pre-kv:6379/1"
     -e "CELERY_BROKER_URL=redis://$pre-kv:6379/0" -e "DJANGO_SECRET_KEY=selftest-$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')" -e DJANGO_ALLOWED_HOSTS=localhost
     -e DJANGO_SECURE_SSL_REDIRECT=false)   # as on a local cluster: no TLS proxy in front
-  docker run --rm --read-only --tmpfs /tmp --cap-drop ALL "${env_args[@]}" demo:dev migrate 2>&1 | grep -q 'Applying identity.0001_initial' \
-    && ok "the image's migrate applies the custom user model's migration to Postgres" || bad "migrate in the image"
+  docker run --rm --read-only --tmpfs /tmp --cap-drop ALL "${env_args[@]}" demo:dev migrate > "$tmp/migrate.log" 2>&1
+  grep -q 'Applying identity.0001_initial' "$tmp/migrate.log" && ok "the image's migrate applies the custom user model's migration to Postgres" || bad "migrate in the image"
+  grep -q 'Applying knowledge.0002_checkpoints' "$tmp/migrate.log" && docker exec "$pre-pg" psql -U app -d app -tAc "SELECT extname FROM pg_extension WHERE extname='vector'" | grep -q vector \
+    && docker exec "$pre-pg" psql -U app -d app -tAc "SELECT to_regclass('checkpoints')" | grep -q checkpoints \
+    && ok "migrate enables pgvector and creates the knowledge tables and LangGraph's checkpoint tables" || { bad "ai migrations in the image"; tail -5 "$tmp/migrate.log"; }
   image_contract demo:dev "${env_args[@]}"
   # Swagger UI in the production image: the page, and its JavaScript served by WhiteNoise (no CDN).
   local dc="$pre-docs" dport=$((20000 + RANDOM % 20000)) docs asset
@@ -483,6 +491,7 @@ section_django() {
   plant "irreversible data migration"          $M/migrations/0003_data.py \
     $'from django.db import migrations\nclass Migration:\n    operations = [migrations.RunPython(lambda a, s: None)]' $A
   plant "application layer imports ORM models"  components/identity/application/use_cases/x.py 'from infrastructure.persistence.identity.models import User' $A
+  plant "application imports a model provider SDK" components/knowledge/application/use_cases/llm.py "import openai" scripts/check.sh arch
   plant "domain layer imports ORM models"       components/identity/domain/model/x.py 'from infrastructure.persistence.identity import models' $A
   mkdir -p components/billing/application components/billing/infrastructure && touch components/billing/__init__.py
   plant "a module imports another module's models" components/billing/infrastructure/repositories/x.py 'from infrastructure.persistence.identity.models import User' $A

@@ -15,3 +15,6 @@ if not DATABASE_URL:  # noqa: F405
     raise ImproperlyConfigured(
         "Tests run on Postgres: start it with `docker compose up -d --wait` and set DATABASE_URL (see .env.example)"
     )
+# Static files come from the apps' static/ folders in tests (collectstatic runs only in the image build).
+STATIC_ROOT = None
+WHITENOISE_USE_FINDERS = True

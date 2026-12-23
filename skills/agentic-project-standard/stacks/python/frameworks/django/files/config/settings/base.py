@@ -146,7 +146,7 @@ TEMPLATES = [
     }
 ]
 STATIC_URL = "static/"
-STATIC_ROOT = BASE_DIR / "staticfiles"  # filled by `collectstatic` when the image is built
+STATIC_ROOT: Path | None = BASE_DIR / "staticfiles"  # filled by `collectstatic` when the image is built
 CORS_ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()]
 
 AUTH_USER_MODEL = "identity.User"  # custom user model from day one (django RULES.md §2)

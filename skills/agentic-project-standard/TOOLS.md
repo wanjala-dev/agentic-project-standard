@@ -77,6 +77,14 @@ and AGPL as an option since 8.0). Valkey is the Linux Foundation fork of the las
 speaks the same protocol, so redis-py, Celery and Django's Redis cache work unchanged. In production any
 Redis-compatible service works (a managed Valkey or Redis).
 
+| LangGraph, langgraph-checkpoint-postgres, langchain-core | ai add-on: the answer workflow, its saved state, model interfaces | MIT |
+| pgvector (Python) and the pgvector extension | ai add-on: vector columns, HNSW index, distance queries | MIT / PostgreSQL License |
+| psycopg-pool | ai add-on: the checkpointer's connection pool | LGPL-3.0 (unmodified library) |
+
+**LangSmith is never on by default.** langchain-core depends on the langsmith client, which sends traces
+only when `LANGSMITH_TRACING` is set; the test suite scrubs `LANGSMITH_*` and `LANGCHAIN_*`. Model
+providers (OpenAI, Anthropic, …) are not installed: you choose one, add its package, and pay for it yourself.
+
 **drf-spectacular, not drf-yasg.** drf-yasg generates Swagger/OpenAPI 2.0 only, and its own README
 points to drf-spectacular for OpenAPI 3.0.
 

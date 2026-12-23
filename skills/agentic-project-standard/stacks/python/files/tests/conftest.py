@@ -21,6 +21,10 @@ LIVE_CREDENTIAL_PREFIXES = (
     "STRIPE_",
     "SENDGRID_",
     "GITHUB_TOKEN",
+    "LANGSMITH_",  # LangChain tracing: off in tests, so no run is sent anywhere
+    "LANGCHAIN_",
+    "AI_EMBEDDINGS",  # the ai add-on's model choice: tests use the keyless defaults
+    "AI_CHAT_MODEL",
 )
 
 

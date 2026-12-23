@@ -4,6 +4,30 @@ Projects record the version they were scaffolded from in `.agentic-standard.json
 warns when a project is behind. To upgrade a project: read the entries since its version, re-run the
 scaffold (it never overwrites) and merge the files it lists as skipped, then update the version stamp.
 
+## 0.9.0
+- **The ai add-on, on by default for `--framework django`** (`--no-ai` leaves it out; `--addons ai`
+  names it). It runs and tests with **no API key**:
+  - **pgvector** on the Postgres the app already runs (the extension is enabled by a migration).
+  - **An embeddings port** with a deterministic hashing embedder by default, and a LangChain adapter for
+    any provider (`AI_EMBEDDINGS=package.module:factory`). A model whose vectors don't fit the column fails
+    loudly in the adapter.
+  - **A LangGraph answer workflow** (retrieve → generate) in `application/use_cases`, with each thread's
+    state saved by the Postgres checkpointer. Its tables are created by a reversible migration, never at
+    startup. The generator is extractive by default (quotes the best passage), or any LangChain chat model
+    (`AI_CHAT_MODEL`).
+  - **`components/knowledge`**, a sample module laid out per architecture.md §3: documents split into
+    overlapping passages, **hybrid search** (HNSW cosine + Postgres full-text with a GIN index, fused by
+    reciprocal rank), and an API at `/api/knowledge/{documents,search,ask}`, authenticated, with threads
+    scoped to the user, listed in the OpenAPI schema and Swagger UI.
+  - **Architecture tests** now ban model-provider SDKs and storage drivers (openai, anthropic, LangChain
+    provider packages, pgvector, psycopg) from the application layer; the domain bans LangChain and
+    LangGraph too. LangGraph itself is allowed in application, for orchestration.
+  - **Keyless tests:** the suite also scrubs `LANGSMITH_*`, `LANGCHAIN_*`, `AI_EMBEDDINGS` and `AI_CHAT_MODEL`.
+- **Module routes are discovered:** every `components/<module>/api/urls.py` is mounted at `/api/<module>/`.
+- **Fix (Django tests): a WhiteNoise warning about a missing `staticfiles/`**; tests serve static files
+  from the apps' folders.
+- **Fix (Django pyproject): a comment from the v0.8.0 change had landed on the wrong line.**
+
 ## 0.8.0
 - **`--framework rails` (or `--lang ruby`): a Rails API on Postgres.** Ruby 4.0, Rails 8.1 with only the
   frameworks the app loads (no Action Text, Cable, Mailbox or Storage). Laid out per architecture.md §3:

@@ -9,7 +9,8 @@
 #                 django brings the postgres and celery add-ons, Valkey (Redis-compatible) and gunicorn;
 #                 encore is Encore v2, self-hosted (never Encore Cloud), with Express and Postgres;
 #                 rails is a Rails API on Postgres (Ruby is supported through Rails)
-#     --addons    comma list: celery (python only), postgres (any); django = --framework django
+#     --addons    comma list: celery, ai (python only), postgres (any); django = --framework django
+#     --no-ai     django without the ai add-on (pgvector, embeddings, LangGraph, a sample knowledge module)
 #     --profile   prototype | service | product                 (default: service)
 #     --ci        github | gitlab | buildkite | none            (default: github)
 #     --deploy    none | k8s: Kustomize manifests + a local k3d cluster  (default: none)
@@ -34,7 +35,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 version="$(cat "$here/VERSION" 2>/dev/null || echo 0.0.0)"
 LANGS="python typescript go rust ruby none"
-lang="" framework="" addons="" profile="" ci="" deploy="" ddd="" agents="" name="" gomod="" target="" interactive=false
+no_ai=false lang="" framework="" addons="" profile="" ci="" deploy="" ddd="" agents="" name="" gomod="" target="" interactive=false
 ai_attr="none" pyver="3.14" linelen="" json=false dry=false
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -60,6 +61,7 @@ else
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --lang) lang="$2"; shift 2 ;;
+      --no-ai) no_ai=true; shift ;;
       --framework) framework="$2"; shift 2 ;;
       --addons) addons="$2"; shift 2 ;;
       --profile) profile="$2"; shift 2 ;;
@@ -140,7 +142,8 @@ for a in ${_raw[@]+"${_raw[@]}"}; do
     [ "$framework" = flask ] && die "add-on 'django' conflicts with --framework flask"
     framework=django
   fi
-  [ -d "$here/stacks/python/addons/$a" ] || die "unknown add-on '$a' (django, celery, postgres)"
+  [ -d "$here/stacks/python/addons/$a" ] || die "unknown add-on '$a' (django, celery, ai, postgres)"
+  [ "$a" = ai ] && [ "$framework" != django ] && die "add-on 'ai' needs --framework django"
   if [ "$a" != postgres ] && [ "$lang" != python ]; then die "add-on '$a' needs --lang python"; fi
   addon_list+=("$a")
 done
@@ -149,7 +152,7 @@ done
 implied=()
 if [ "$framework" = django ] || [ "$framework" = encore ] || [ "$framework" = rails ]; then
   case "$framework" in
-    django) needed="django postgres celery" ;;
+    django) needed="django postgres celery"; $no_ai || needed="$needed ai" ;;
     *)      needed="postgres" ;;   # the Encore and Rails starters store notes in Postgres
   esac
   for a in $needed; do
@@ -267,6 +270,7 @@ if ! $dry; then
   subst pyproject.toml __PROJECT_NAME__ "$name"
   subst package.json __PROJECT_NAME__ "$name"
   subst config/settings/base.py __PROJECT_NAME__ "$name"
+  in_list ai ${addon_list[@]+"${addon_list[@]}"} || drop_lines pyproject.toml '# ai:'   # the ai add-on's dependencies
   subst tests/test_api_docs.py __PROJECT_NAME__ "$name"
   if [ "$lang" = ruby ]; then   # the Rails application's constant: my-api -> MyApi (Ruby constants start with a letter)
     rb_app=$(printf '%s' "$name" | awk -F'[-._]' '{ for (i = 1; i <= NF; i++) printf "%s%s", toupper(substr($i, 1, 1)), substr($i, 2) }')

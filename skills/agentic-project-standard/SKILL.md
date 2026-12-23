@@ -85,7 +85,7 @@ are listed as skipped, to merge by hand), records the choices in `AGENTS.md` and
 |---|---|
 | `--lang` | python, typescript, go, rust, ruby (Rails), none |
 | `--framework` | none, django, flask (python); encore (typescript); rails (ruby): a runnable app on the framework. django brings postgres + celery; encore and rails bring postgres |
-| `--addons` | celery (python); postgres (any). `django` is kept as an alias for `--framework django` |
+| `--addons` | celery, ai (python); postgres (any). `django` is kept as an alias for `--framework django`. Django gets ai by default; `--no-ai` leaves it out |
 | `--profile` | service, prototype, product |
 | `--ci` | github, gitlab, buildkite, none |
 | `--deploy` | none, k8s: Kustomize base + `local`/`prod` overlays, k3d cluster config, `scripts/k8s.sh` (no Terraform or cloud setup) |
@@ -137,6 +137,7 @@ the cluster, registry and secret manager are the owner's choice.
 
 | Add-on | Gives you |
 |---|---|
+| **ai** (django; on by default) | pgvector on the app's Postgres, an embeddings port, a LangGraph answer workflow with its state in Postgres, and a `knowledge` module (documents → passages, hybrid vector + full-text search, cited answers, per-user threads). Runs and tests with no API key; real models plug in through LangChain (`AI_EMBEDDINGS`, `AI_CHAT_MODEL`) |
 | **celery** (python) | Celery rules + canonical config + tests for task names, routes and time limits |
 | **postgres** (any) | Postgres rules: pooling, N+1 + query-count tests, indexes, constraints, migration locks |
 

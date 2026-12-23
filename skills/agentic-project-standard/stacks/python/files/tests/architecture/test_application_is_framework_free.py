@@ -21,6 +21,16 @@ BANNED = {
     "boto3",
     "botocore",
     "stripe",
+    # Model providers and storage drivers: the application talks to models and vectors through its ports
+    # (application/ports); LangChain adapters live in infrastructure. LangGraph itself (orchestration) is allowed.
+    "openai",
+    "anthropic",
+    "langchain_openai",
+    "langchain_anthropic",
+    "langchain_community",
+    "pgvector",
+    "psycopg",
+    "psycopg_pool",
 }
 
 # Transitional exemptions: "components/<ctx>/application/<file>.py". Each entry needs a comment
