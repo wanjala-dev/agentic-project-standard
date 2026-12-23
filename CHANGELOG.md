@@ -4,6 +4,31 @@ Projects record the version they were scaffolded from in `.agentic-standard.json
 warns when a project is behind. To upgrade a project: read the entries since its version, re-run the
 scaffold (it never overwrites) and merge the files it lists as skipped, then update the version stamp.
 
+## 0.10.0
+- **`aps`, a command-line tool for the kit (preview, `cli/`).** Go and cobra, built from a checkout
+  (`cd cli && go build ./cmd/aps`). Each command runs an existing script and returns its exit code
+  unchanged; the bash scripts stay the source of truth:
+  - `aps new [dir]` runs `scaffold.sh` with every scaffold flag (`--json`, `--dry-run`, `--interactive`
+    included), passing only the flags you set. A test fails if the flag list and scaffold.sh's parser drift.
+  - `aps doctor [dir] [--json]` runs `doctor.sh` (exit 0, 1 or 2).
+  - `aps check [steps...]` runs the nearest project's `scripts/check.sh` from any subdirectory, with
+    `--list`, `--keep-going` (`CHECK_KEEP_GOING=1`) and `--skip` (added to `CHECK_SKIP`).
+  - `aps add module <name> [--domain] [--persistence]` runs `scripts/new-module.sh`; `--persistence` is
+    refused, not silently ignored, when the project's script doesn't offer it.
+  - `aps version [--json]`, `aps completion bash|zsh|fish|powershell`, and completion of scaffold values
+    and the project's check steps.
+  - The kit is found from `--kit`, then `$APS_KIT_DIR`, then the directories above the binary; an explicit
+    location that isn't a kit is an error, never a fallback. Usage errors exit 2; with `--json`, they are
+    also a JSON document on stdout. See `docs/adr/0001-aps-cli-wraps-the-kit-scripts.md`.
+  - The CLI follows the Go stack's own layout and rules: `cmd/aps` composition root, modules `kit` and
+    `workspace` with application/infrastructure/api layers, and the stack's architecture tests.
+- **Self-test: a `cli` section** (in CI): go vet, golangci-lint and govulncheck at the versions
+  install-tools.sh pins, unit tests with `-race` and an 80% coverage floor, and the built binary against
+  the real scripts: `aps new` writes the same files, modes and report as `scaffold.sh` for four option
+  sets, `aps doctor` passes doctor.sh's exit codes and JSON through, and `aps check` and
+  `aps add module` work in scaffolded Go, Django and plain projects.
+- Scaffolded projects get the same files as in 0.9.0; only the version stamp moves to 0.10.0.
+
 ## 0.9.0
 - **The ai add-on, on by default for `--framework django`** (`--no-ai` leaves it out; `--addons ai`
   names it). It runs and tests with **no API key**:

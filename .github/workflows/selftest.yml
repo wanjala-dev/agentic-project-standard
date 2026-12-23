@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        section: [core, security, python, django, flask, encore, ruby, typescript, go, rust, deploy]
+        section: [core, security, python, django, flask, encore, ruby, typescript, go, rust, cli, deploy]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,7 +38,7 @@ jobs:
         with:
           ruby-version: "4.0.10"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: matrix.section == 'go'
+        if: contains(fromJSON('["go", "cli"]'), matrix.section)
         with:
           go-version: "1.27.5"
           cache: false
