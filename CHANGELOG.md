@@ -5,6 +5,14 @@ warns when a project is behind. To upgrade a project: read the entries since its
 scaffold (it never overwrites, and leaves out the kit files you deleted) and merge the files it lists as
 skipped, then update the version stamp.
 
+## 0.16.2
+- **The day-one checklist now says which items the starters don't ship.** It listed feature flags,
+  rate limiting, an audit log, request telemetry and correlation IDs alongside things the scaffold
+  does, so it read as if every starter had them; none does (Rails tags log lines with the request ID,
+  and nothing else). Those items are now marked *(not in the starters)*, as are branch protection,
+  the authn/authz ADR, the keyless-test proof on Go, Rust and Ruby, and the outbox. The scaffold's
+  next steps list them, so the agent that runs it knows what is still missing.
+
 ## 0.16.1
 - **Fix: re-running the scaffold brought back files the project had deleted on purpose.** It never
   overwrote anything, but it wrote every kit file that was missing, so a deleted ADR, workflow or agent
