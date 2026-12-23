@@ -10,11 +10,18 @@ when you add a framework.
 | Listen | `HOST` and `PORT` (defaults `127.0.0.1:8080`; the image sets `HOST=0.0.0.0`). | Safe default on a laptop; reachable inside a container. |
 | Health | `GET /healthz`: the process is alive. `GET /readyz`: it can take traffic now (check the database, queue, etc. here). | Liveness restarts a stuck process; readiness keeps traffic away until it can be served. Don't put dependency checks in liveness: a database blip would restart every pod. |
 | Logs | JSON lines on stdout. No files, no PII, no secrets. | The platform collects stdout; files in a container are lost. |
+| Requests | Each request has an ID: a valid incoming `X-Request-ID` (1 to 128 of `A-Za-z0-9._:-`) is kept, anything else is replaced by a new one, and the response returns it. Every line logged while serving the request carries `request_id`. When it ends, one `request` line gives `method`, `route`, `status` and `duration_ms`; health probes log at debug. | Any line traces back to its request, and every request is named and costed. `route` is the matched pattern (`/api/notes/<int:id>`), never the raw path, which can carry IDs or personal data. |
 | Shutdown | On SIGTERM: stop accepting, finish in-flight work, exit 0 within 20 s. | Rolling deploys and node drains don't drop requests. |
 | Migrations | `<entrypoint> migrate`, run as its own step (a Kubernetes Job), never at web startup. | Several replicas starting at once would race to migrate. |
 | User | Non-root, numeric UID in the image (`USER 65532:65532`, or `1000:1000` for Node). | Kubernetes can only verify `runAsNonRoot` against a numeric user. |
 | Filesystem | Read-only root filesystem; write only to `/tmp`. | A compromised process can't modify the app. |
 | Images | Multi-stage, base images pinned by tag and digest, no build tools in the runtime image. | Reproducible builds and a small attack surface; the update bot proposes bumps. |
+
+Where a stack differs: **Encore**'s runtime wraps each request in a trace span and propagates W3C
+`traceparent`, and its logger (`@encore.dev/sdk/log`) stamps each line with the trace ID, which serves as
+the request ID. **Rails** keeps and returns `X-Request-ID` (`ActionDispatch::RequestId`) and tags every
+line with it, and logs each request as Rails' own Started/Completed lines. **Django**: a Celery task queued
+while serving a request runs under that request's ID (`config/celery.py`); other tasks get their own.
 
 ## Commands
 

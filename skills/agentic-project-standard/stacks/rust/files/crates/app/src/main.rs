@@ -8,22 +8,30 @@
 //! ```
 //!
 //! `/healthz` answers while the process is alive; `/readyz` once it can take traffic. On SIGTERM it
-//! stops accepting work, finishes in-flight requests and exits 0. Logs are JSON lines on stdout.
+//! stops accepting work, finishes in-flight requests and exits 0. Logs are JSON lines on stdout; each
+//! request gets an ID (`X-Request-ID`) and one line that names and costs it.
 //!
 //! This is a deliberately tiny std-only HTTP responder so the starter has one small dependency
 //! (`signal-hook`, for SIGTERM). Swap in your web framework (axum, actix-web, ...) when you need one;
 //! keep the same contract.
 
-use std::io::{self, BufRead, BufReader, Write};
+use std::collections::hash_map::RandomState;
+use std::fmt::Write as _;
+use std::hash::BuildHasher;
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(50);
+const MAX_REQUEST_HEAD: u64 = 16 * 1024; // request line + headers; the rest is never read
+const REQUEST_ID_HEADER: &str = "X-Request-ID";
+
+static REQUESTS: AtomicU64 = AtomicU64::new(0);
 
 fn main() -> ExitCode {
     let _ = shared_kernel::VERSION;
@@ -95,33 +103,136 @@ fn handle(stream: TcpStream) {
     }
 }
 
+/// The parts of a request this server reads: the request line and one header.
+struct Request {
+    method: String,
+    path: String,
+    incoming_id: Option<String>,
+}
+
+fn read_request(stream: &TcpStream) -> io::Result<Request> {
+    let mut reader = BufReader::new(stream).take(MAX_REQUEST_HEAD);
+    let mut line = String::new();
+    reader.read_line(&mut line)?;
+    let mut parts = line.split_whitespace();
+    let method = parts.next().unwrap_or_default().to_owned();
+    let target = parts.next().unwrap_or_default();
+    let path = target.split('?').next().unwrap_or_default().to_owned();
+    let mut incoming_id = None;
+    loop {
+        line.clear();
+        if reader.read_line(&mut line)? == 0 || line.trim().is_empty() {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':')
+            && name.trim().eq_ignore_ascii_case(REQUEST_ID_HEADER)
+        {
+            incoming_id = Some(value.trim().to_owned());
+        }
+    }
+    Ok(Request {
+        method,
+        path,
+        incoming_id,
+    })
+}
+
 fn respond(mut stream: TcpStream) -> io::Result<()> {
+    let began = Instant::now();
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(READ_TIMEOUT))?;
-    let mut request_line = String::new();
-    BufReader::new(&stream).read_line(&mut request_line)?;
-    let (status, body) = route(&request_line);
-    write!(
+    let request = read_request(&stream)?;
+    let id = request
+        .incoming_id
+        .filter(|id| valid_request_id(id))
+        .unwrap_or_else(new_request_id);
+    let (status, body) = route(&request.method, &request.path);
+    let result = write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\n{REQUEST_ID_HEADER}: {id}\r\nConnection: close\r\n\r\n{body}",
         body.len()
-    )?;
-    stream.flush()
+    )
+    .and_then(|()| stream.flush());
+    // One line per request: the route, never the raw path, which can carry IDs or personal data.
+    // Health probes log at debug: the platform sends one every few seconds.
+    let found = status.starts_with("200");
+    log_fields(
+        if found { "debug" } else { "info" },
+        "request",
+        &[
+            ("request_id", json_string(&id)),
+            ("method", json_string(&request.method)),
+            (
+                "route",
+                json_string(if found { &request.path } else { "unmatched" }),
+            ),
+            ("status", status[..3].to_owned()),
+            (
+                "duration_ms",
+                format!("{:.3}", began.elapsed().as_secs_f64() * 1000.0),
+            ),
+        ],
+    );
+    result
 }
 
 /// Readiness: add dependency checks (database, queue) to `/readyz`.
-fn route(request_line: &str) -> (&'static str, &'static str) {
-    let mut parts = request_line.split_whitespace();
-    match (parts.next(), parts.next()) {
-        (Some("GET"), Some("/healthz" | "/readyz")) => ("200 OK", "ok\n"),
+fn route(method: &str, path: &str) -> (&'static str, &'static str) {
+    match (method, path) {
+        ("GET", "/healthz" | "/readyz") => ("200 OK", "ok\n"),
         _ => ("404 Not Found", "not found\n"),
     }
 }
 
+/// An incoming ID is kept only when it is short and plain, so a caller can't inject text into the logs.
+fn valid_request_id(id: &str) -> bool {
+    (1..=128).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-_:".contains(&b))
+}
+
+/// A unique ID (not a secret): `RandomState` is seeded from the OS, and the counter differs per request.
+fn new_request_id() -> String {
+    let n = REQUESTS.fetch_add(1, Ordering::Relaxed);
+    let state = RandomState::new();
+    format!("{:016x}{:016x}", state.hash_one(n), state.hash_one((n, 1_u8)))
+}
+
+fn json_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            c if c.is_control() => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 fn log(level: &str, msg: &str) {
-    let escaped = msg.replace('\\', "\\\\").replace('"', "\\\"");
+    log_fields(level, msg, &[]);
+}
+
+/// One JSON line on stdout; `fields` values are already JSON. Debug lines need `LOG_LEVEL=debug`.
+fn log_fields(level: &str, msg: &str, fields: &[(&str, String)]) {
+    if level == "debug" && std::env::var("LOG_LEVEL").as_deref() != Ok("debug") {
+        return;
+    }
+    let mut line = format!(r#"{{"level":"{level}","msg":{}"#, json_string(msg));
+    for (key, value) in fields {
+        let _ = write!(line, r#","{key}":{value}"#);
+    }
+    line.push('}');
     // Logging must never take the process down; a closed stdout is not worth crashing for.
-    let _ = writeln!(io::stdout().lock(), r#"{{"level":"{level}","msg":"{escaped}"}}"#);
+    let _ = writeln!(io::stdout().lock(), "{line}");
 }
 
 #[cfg(test)]
@@ -131,10 +242,57 @@ mod tests {
 
     #[test]
     fn routes_health_endpoints() {
-        assert_eq!(route("GET /healthz HTTP/1.1\r\n").0, "200 OK");
-        assert_eq!(route("GET /readyz HTTP/1.1\r\n").0, "200 OK");
-        assert_eq!(route("GET /nope HTTP/1.1\r\n").0, "404 Not Found");
-        assert_eq!(route("POST /healthz HTTP/1.1\r\n").0, "404 Not Found");
+        assert_eq!(route("GET", "/healthz").0, "200 OK");
+        assert_eq!(route("GET", "/readyz").0, "200 OK");
+        assert_eq!(route("GET", "/nope").0, "404 Not Found");
+        assert_eq!(route("POST", "/healthz").0, "404 Not Found");
+    }
+
+    fn get(addr: std::net::SocketAddr, head: &str) -> String {
+        let mut conn = TcpStream::connect(addr).unwrap();
+        conn.write_all(head.as_bytes()).unwrap();
+        let mut reply = String::new();
+        conn.read_to_string(&mut reply).unwrap();
+        reply
+    }
+
+    #[test]
+    fn each_request_gets_an_id_back() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let server = {
+            let stop = Arc::clone(&stop);
+            thread::spawn(move || serve(&listener, &stop))
+        };
+        let kept = get(
+            addr,
+            "GET /healthz?x=1 HTTP/1.1\r\nHost: x\r\nx-request-id: edge-1\r\n\r\n",
+        );
+        assert!(kept.starts_with("HTTP/1.1 200 OK"), "{kept}");
+        assert!(kept.contains("X-Request-ID: edge-1\r\n"), "{kept}");
+        let replaced = get(addr, "GET /nope HTTP/1.1\r\nX-Request-ID: a\"b\r\n\r\n");
+        let id = replaced
+            .lines()
+            .find_map(|l| l.strip_prefix("X-Request-ID: "))
+            .unwrap();
+        assert_eq!(id.len(), 32, "{replaced}");
+        stop.store(true, Ordering::Relaxed);
+        server.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn request_ids_are_checked_and_unique() {
+        assert!(valid_request_id("edge-7f3a.1:x_y"));
+        for bad in ["", "has space", "new\nline", "quote\"", &"a".repeat(129)] {
+            assert!(!valid_request_id(bad), "{bad:?}");
+        }
+        assert_ne!(new_request_id(), new_request_id());
+    }
+
+    #[test]
+    fn json_strings_are_escaped() {
+        assert_eq!(json_string("a\"b\\c\nd\u{1}"), r#""a\"b\\c\nd\u0001""#);
     }
 
     #[test]

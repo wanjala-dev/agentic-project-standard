@@ -74,3 +74,40 @@ def test_exceptions_are_logged_with_their_traceback():
     except ValueError as exc:
         record = logging.LogRecord("x", logging.ERROR, __file__, 1, "failed", (), (type(exc), exc, exc.__traceback__))
     assert "ValueError: boom" in json.loads(JsonFormatter().format(record))["exc"]
+
+
+def test_each_request_has_an_id_and_one_line_that_names_and_costs_it(caplog: pytest.LogCaptureFixture):
+    caplog.set_level(logging.DEBUG, logger="components.main")
+    server = make_server("127.0.0.1", 0)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    try:
+        ok = urllib.request.Request(f"http://127.0.0.1:{port}/healthz", headers={"X-Request-ID": "edge-1"})
+        with urllib.request.urlopen(ok, timeout=5) as resp:  # noqa: S310 - a fixed http:// URL
+            assert resp.headers["X-Request-ID"] == "edge-1"
+        bad = urllib.request.Request(f"http://127.0.0.1:{port}/u/someone@example.com", headers={"X-Request-ID": "a b"})
+        with pytest.raises(HTTPError) as err:
+            urllib.request.urlopen(bad, timeout=5)  # noqa: S310 - a fixed http:// URL
+        assert len(err.value.headers["X-Request-ID"]) == 32  # an invalid ID is replaced
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
+    health, missing = [r for r in caplog.records if r.getMessage() == "request"]
+    assert (health.levelname, health.__dict__["route"], health.__dict__["status"]) == ("DEBUG", "/healthz", 200)
+    assert (missing.levelname, missing.__dict__["route"], missing.__dict__["status"]) == ("INFO", "unmatched", 404)
+    assert isinstance(missing.__dict__["duration_ms"], float)
+
+
+def test_lines_logged_during_a_request_carry_its_id():
+    from components.main import _request_id
+
+    token = _request_id.set("edge-2")
+    try:
+        record = logging.LogRecord("x", logging.INFO, __file__, 1, "working", (), None)
+        record.__dict__["order_id"] = 7
+        line = json.loads(JsonFormatter().format(record))
+    finally:
+        _request_id.reset(token)
+    assert (line["request_id"], line["order_id"]) == ("edge-2", 7)

@@ -33,8 +33,9 @@ Everything lives under `internal/`, so nothing is importable from outside by acc
    run tests with `-race` in CI.
 8. **No package-level mutable state** and no `init()` side effects (connections, env reads).
    Configuration is parsed into a struct in `main` and passed down.
-9. **Logging:** `log/slog` with structured attributes (IDs, tenant, request/correlation ID). No
-   PII or secrets.
+9. **Logging:** `log/slog` with structured attributes (IDs, tenant). Log with the request's context
+   (`logger.InfoContext(r.Context(), ...)`) so the line carries `request_id`, and pass `ctx` down to
+   whatever logs. No PII or secrets.
 10. **Tests:** table-driven, `t.Parallel()` where safe, fakes for ports. Integration tests behind a
     build tag (`//go:build integration`) or `testing.Short()` checks.
 11. **Dependencies:** prefer the standard library. Every added module is a reviewed decision.

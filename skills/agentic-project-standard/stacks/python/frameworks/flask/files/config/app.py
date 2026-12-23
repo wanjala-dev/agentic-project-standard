@@ -4,11 +4,12 @@ adapters (their `api/` blueprints) are registered here, and each of their routes
 import logging
 import logging.config
 
-from flask import Flask, Response
+from flask import Flask, Response, request
 
 from config import api_docs, openapi, readiness
 from config.logs import logging_config
 from config.settings import Settings
+from config.telemetry import ROUTE_KEY, RequestTelemetry
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +19,13 @@ def create_app(settings: Settings | None = None, *, validate_responses: bool = F
     settings = settings or Settings()
     logging.config.dictConfig(logging_config(settings.log_level))
     app = Flask(__name__)
+    app.wsgi_app = RequestTelemetry(app.wsgi_app)  # type: ignore[method-assign]  # Flask's documented middleware hook
+
+    @app.before_request
+    def name_the_route() -> None:  # registered first, so it runs even when a later hook answers early
+        if request.url_rule is not None:  # the pattern (/api/notes/<int:id>), never the raw path
+            request.environ[ROUTE_KEY] = request.url_rule.rule
+
     ready_checks = readiness.checks(settings)
     contract = openapi.load_contract()
     openapi.enforce(app, contract, validate_responses=validate_responses)

@@ -318,7 +318,7 @@ text = "Fill in AGENTS.md (facts only): what this is, commands, invariants. Writ
 
 [[next]]
 when = { lang_not = "none" }
-text = "Not in the starter, yours to build when you need them (SKILL.md Part 2): feature flags, rate limiting, an audit log, an outbox, and request telemetry and tracing."
+text = "Not in the starter, yours to build when you need them (SKILL.md Part 2): feature flags, rate limiting, an audit log, an outbox, and tracing."
 
 [[next]]
 when = { lang = "python", framework = "none" }

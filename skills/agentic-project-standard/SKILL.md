@@ -274,12 +274,13 @@ The scaffold's next steps list them too.
       enforce it).
 - [ ] `/healthz` (liveness) and `/readyz` (readiness, with dependency checks) per the runtime contract.
 - [ ] Every request, task and query is **named and costed** in telemetry (`operations.md` §3);
-      timeouts and bounds on all IO, pools and queues (`operations.md` §4). *(Not in the starters yet,
-      beyond the web server's access log and its own timeouts.)*
+      timeouts and bounds on all IO, pools and queues (`operations.md` §4). *(Requests: shipped, per the
+      runtime contract's "Requests" row. Tasks and queries: not in the starters.)*
 - [ ] Structured logging: a module-level logger, never `print`, with context IDs on every line,
       `logger.exception` for errors, and **no PII or secrets in logs**. A correlation ID
-      propagates across requests and background jobs. *(The starters log JSON; only Rails tags each
-      line with the request ID so far.)*
+      propagates across requests and background jobs. *(Shipped for requests: `X-Request-ID` is kept or
+      made and every line logged while serving the request carries it; Encore uses its trace ID. Jobs:
+      Django's Celery tasks carry the ID of the request that queued them; other queues are yours.)*
 - [ ] Schema migrations and seed data run in a dedicated migrate step or job, never as a side effect
       of the web process starting. One canonical seed command.
 - [ ] Background work goes through a queue with workers. HTTP handlers stay fast. *(Shipped only by
