@@ -49,8 +49,8 @@ Run one command, answer a few questions, and get a repo where the rules are **en
 | `…/architecture.md`, `operations.md`, `architecture-tests.md` | The reasoning: module rules and DDD, running it in production, how the tests work |
 | `…/stacks/` | Tested starters for **python** (frameworks **django**, **flask**; add-ons **celery**, **postgres**), **typescript**, **go**, **rust**, and **iac-opentofu** (infrastructure repos) |
 | `…/starter/`, `templates/`, `ci/` | Stack-neutral files: hooks, scripts, `AGENTS.md`, rules, CI for each provider |
-| `scaffold.sh`, `doctor.sh` | Scaffold a project (never overwrites); check any repo against the standard |
-| `cli/` | `aps`, a command-line tool (Go) that wraps those scripts and a project's gate |
+| `scaffold.sh`, `doctor.sh` | Scaffold a project (never overwrites); check any repo against the standard (launchers for `aps`) |
+| `cli/` | `aps`, the Go implementation of scaffolding and doctor, with the kit embedded; it also runs a project's gate |
 | `selftest/run.sh` | Proves the gate passes when clean and that every planted problem is caught |
 
 ## Install
@@ -83,29 +83,28 @@ agentic-project-standard/doctor.sh ./existing-repo      # what would it take to 
 Then, in the new repo: `scripts/install-tools.sh && scripts/check.sh`. With `--deploy k8s`:
 `scripts/install-tools.sh kubectl k3d && scripts/k8s.sh up && scripts/k8s.sh deploy`.
 
-**Command-line tool (`aps`, preview).** One command for the scripts above, with `--help`, examples and
-shell completion. It runs the same bash scripts, so the output, files and exit codes are theirs.
-Build it from a checkout (Go 1.27+; no release binaries yet):
+**Command-line tool (`aps`).** scaffold.sh and doctor.sh run `aps`, the kit's Go implementation, which
+carries the kit inside it. They get it for you: a published release of the kit's version, checked against
+its checksum and, with `gh` logged in, its build-provenance attestation; or, in a checkout with Go 1.27+,
+a build from the checkout (until the first release is published, that is the way: install Go 1.27+). Use
+`aps` directly for `--help`, examples and shell completion:
 ```bash
-cd agentic-project-standard && go build -o aps ./cli/cmd/aps    # finds the kit from where the binary sits
-./aps new ./svc --lang go --profile product         # = scaffold.sh (every flag, plus --json, --dry-run)
-./aps doctor ./existing-repo --json                 # = doctor.sh; exit 0 ok, 1 failures, 2 usage
+cd agentic-project-standard && go build -o aps ./cli/cmd/aps    # or download a release
+./aps new ./svc --lang go --profile product         # what scaffold.sh runs (every flag, --json, --dry-run)
+./aps doctor ./existing-repo --json                 # what doctor.sh runs; exit 0 ok, 1 failures, 2 usage
 cd svc && aps check                                 # the project's scripts/check.sh, from any subdirectory
 aps check format lint --keep-going --skip image     # named steps; CHECK_KEEP_GOING / CHECK_SKIP
 aps add module orders --domain                      # scripts/new-module.sh (--persistence for Django)
-aps version                                         # CLI version and the kit it would run
+aps version                                         # CLI version and the kit it uses
 source <(aps completion bash)                       # also zsh, fish, powershell
+gh attestation verify --repo wanjala-dev/agentic-project-standard aps_<version>_<os>_<arch>.tar.gz
 ```
-The kit is found from `--kit <dir>`, then `$APS_KIT_DIR`, then the directories above the binary.
+The kit is the one embedded in `aps`; `--kit <dir>` or `$APS_KIT_DIR` uses a kit directory instead (kit
+development; scaffold.sh always uses the files beside it). The kit is described by TOML manifests
+(`kit.toml`, and a `<layer>.toml` beside each layer): adding a stack is adding files and a manifest.
 `aps check` and `aps add module` need only the project. On a terminal, `aps`, `aps --help` and
 `aps version` show a small ASCII banner; never with `--json`, when piped, in CI, or with `NO_COLOR` or
-`APS_NO_BANNER` set.
-
-Scaffolding is moving into Go: the kit is described by TOML manifests (`kit.toml`, and a `<layer>.toml`
-beside each layer) and embedded in the binary. Preview it with `aps new --engine go` (every stack;
-it writes what scaffold.sh writes, in the same order, which the self-test proves) and `aps doctor --engine go`
-(the same report as doctor.sh). Design and plan:
-[docs/adr/0002-scaffolding-engine-in-go-with-manifests.md](docs/adr/0002-scaffolding-engine-in-go-with-manifests.md).
+`APS_NO_BANNER` set. Design: [docs/adr/0002-scaffolding-engine-in-go-with-manifests.md](docs/adr/0002-scaffolding-engine-in-go-with-manifests.md).
 
 ## What makes it agentic
 

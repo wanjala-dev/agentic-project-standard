@@ -5,10 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
-	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -16,24 +13,37 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/kit/application"
+	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/scaffolding"
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/sharedkernel"
 )
 
 type fakeLocator struct {
 	kit application.Kit
+	ok  bool
 	err error
 }
 
-func (f fakeLocator) Locate(string) (application.Kit, error) { return f.kit, f.err }
+func (f fakeLocator) Override(string) (application.Kit, bool, error) { return f.kit, f.ok, f.err }
 
-type fakeRunner struct {
-	code int
-	got  sharedkernel.Invocation
+// fakeEngine records what it was asked to run; it is the scaffolding engine and doctor.
+type fakeEngine struct {
+	code    int
+	kitDir  string
+	args    []string
+	workDir string
 }
 
-func (f *fakeRunner) Run(_ context.Context, inv sharedkernel.Invocation) (int, error) {
-	f.got = inv
-	return f.code, nil
+func (f *fakeEngine) Scaffold(_ context.Context, kitDir, workDir string, args []string) int {
+	f.kitDir, f.workDir, f.args = kitDir, workDir, args
+	return f.code
+}
+
+func (f *fakeEngine) Run(ctx context.Context, kitDir, workDir string, args []string) int {
+	return f.Scaffold(ctx, kitDir, workDir, args)
+}
+
+func newSvc(l fakeLocator, e *fakeEngine) *application.Service {
+	return application.NewService(l, e, e, "9.9.9")
 }
 
 // execute runs one command under a root that defines the persistent flags, as main does.
@@ -62,132 +72,109 @@ func exitCode(err error) int {
 	return 0
 }
 
-var testKit = application.Kit{Dir: "/kit", Version: "1.0.0", Source: "env"}
-
 func TestNewPassesOnlySetFlagsInOrder(t *testing.T) {
 	t.Parallel()
-	run := &fakeRunner{code: 1}
-	svc := application.NewService(fakeLocator{kit: testKit}, run)
-	_, err := execute(t, NewCmd(svc), "new", "svc", "--name", "x", "--ddd", "--lang", "go", "--json=false", "-C", "/w", "--dry-run")
-	if exitCode(err) != 1 {
-		t.Fatalf("exit = %d (%v), want scaffold.sh's 1", exitCode(err), err)
+	e := &fakeEngine{}
+	if _, err := execute(t, NewCmd(newSvc(fakeLocator{}, e)), "-C", "/w", "new", "svc", "--json", "--name", "x", "--lang", "go", "--no-ddd", "--dry-run=false"); err != nil {
+		t.Fatal(err)
 	}
-	want := []string{"--lang", "go", "--ddd", "--name", "x", "--dry-run", "svc"}
-	if !reflect.DeepEqual(run.got.Args, want) || run.got.Dir != "/w" {
-		t.Errorf("invocation %+v, want args %q in /w", run.got, want)
+	if want := []string{"--lang", "go", "--no-ddd", "--name", "x", "--json", "svc"}; !reflect.DeepEqual(e.args, want) || e.workDir != "/w" {
+		t.Errorf("args = %v in %q, want %v", e.args, e.workDir, want)
 	}
 }
 
 func TestNewRejectsDddWithNoDdd(t *testing.T) {
 	t.Parallel()
-	svc := application.NewService(fakeLocator{kit: testKit}, &fakeRunner{})
-	if _, err := execute(t, NewCmd(svc), "new", "x", "--ddd", "--no-ddd"); err == nil {
+	if _, err := execute(t, NewCmd(newSvc(fakeLocator{}, &fakeEngine{})), "new", "x", "--ddd", "--no-ddd"); err == nil {
 		t.Error("want an error for --ddd with --no-ddd")
 	}
 }
 
-func TestKitNotFoundWithJSONWritesAnErrorDocument(t *testing.T) {
+func TestBadKitWithJSONWritesAnErrorDocument(t *testing.T) {
 	t.Parallel()
-	svc := application.NewService(fakeLocator{err: application.ErrNotFound}, &fakeRunner{})
-	for _, mk := range []func(*application.Service) *cobra.Command{NewCmd, DoctorCmd} {
-		cmd := mk(svc)
-		out, err := execute(t, cmd, cmd.Name(), "--json")
-		if exitCode(err) != sharedkernel.ExitUsage {
-			t.Errorf("%s: exit %d, want 2", cmd.Name(), exitCode(err))
-		}
-		var doc map[string]string
-		if jerr := json.Unmarshal([]byte(out), &doc); jerr != nil || !strings.Contains(doc["error"], "not found") {
-			t.Errorf("%s: stdout %q is not an error document", cmd.Name(), out)
-		}
-		cmd = mk(svc)
-		out, _ = execute(t, cmd, cmd.Name())
-		if out != "" {
-			t.Errorf("%s without --json: stdout %q, want nothing", cmd.Name(), out)
-		}
+	svc := newSvc(fakeLocator{err: application.ErrNotFound}, &fakeEngine{})
+	out, err := execute(t, NewCmd(svc), "new", "x", "--json")
+	var doc map[string]string
+	if exitCode(err) != sharedkernel.ExitUsage || json.Unmarshal([]byte(out), &doc) != nil || doc["error"] == "" {
+		t.Errorf("new: exit %d, out %q", exitCode(err), out)
+	}
+	out, err = execute(t, DoctorCmd(svc), "doctor", "--json")
+	if exitCode(err) != sharedkernel.ExitUsage || !strings.Contains(out, `"error"`) {
+		t.Errorf("doctor: exit %d, out %q", exitCode(err), out)
+	}
+	if _, err := execute(t, VersionCmd(svc, "1"), "version"); exitCode(err) != sharedkernel.ExitUsage {
+		t.Errorf("version: exit %d", exitCode(err))
 	}
 }
 
 func TestDoctorPassesJSONAndDir(t *testing.T) {
 	t.Parallel()
-	run := &fakeRunner{code: 1}
-	svc := application.NewService(fakeLocator{kit: testKit}, run)
-	_, err := execute(t, DoctorCmd(svc), "doctor", "repo", "--json")
-	if exitCode(err) != 1 || !reflect.DeepEqual(run.got.Args, []string{"--json", "repo"}) {
-		t.Errorf("exit %d, args %q", exitCode(err), run.got.Args)
+	e := &fakeEngine{code: 1}
+	_, err := execute(t, DoctorCmd(newSvc(fakeLocator{kit: application.Kit{Dir: "/k"}, ok: true}, e)), "doctor", "--json", "repo")
+	if exitCode(err) != 1 || !reflect.DeepEqual(e.args, []string{"--json", "repo"}) || e.kitDir != "/k" {
+		t.Errorf("exit %d, args %v, kit %q", exitCode(err), e.args, e.kitDir)
 	}
-	if _, err := execute(t, DoctorCmd(svc), "doctor", "a", "b"); err == nil {
-		t.Error("two dirs: want a usage error")
+}
+
+func TestScriptCommandsPassArgumentsVerbatim(t *testing.T) {
+	t.Parallel()
+	e := &fakeEngine{code: 4}
+	svc := newSvc(fakeLocator{}, e)
+	for _, tc := range []struct {
+		cmd  *cobra.Command
+		args []string
+	}{
+		{ScaffoldScriptCmd(svc), []string{"__scaffold", "dir", "python", "name", "--help", "--kit", "x"}},
+		{DoctorScriptCmd(svc), []string{"__doctor", "--json", "-h", "--bogus"}},
+	} {
+		_, err := execute(t, tc.cmd, tc.args...)
+		if exitCode(err) != 4 || !reflect.DeepEqual(e.args, tc.args[1:]) {
+			t.Errorf("%s: exit %d, args %v", tc.args[0], exitCode(err), e.args)
+		}
 	}
 }
 
 func TestVersion(t *testing.T) {
 	t.Parallel()
-	found := application.NewService(fakeLocator{kit: testKit}, nil)
-	out, err := execute(t, VersionCmd(found, "1.0.0"), "version")
-	if err != nil || out != "aps 1.0.0\nkit 1.0.0 (/kit, found via env)\n" {
-		t.Errorf("text = %q, %v", out, err)
+	out, err := execute(t, VersionCmd(newSvc(fakeLocator{}, &fakeEngine{}), "1.0.0"), "version", "--json")
+	if err != nil || out != `{"cli":"1.0.0","kit":"9.9.9","kit_source":"embedded"}`+"\n" {
+		t.Errorf("embedded: %q %v", out, err)
 	}
-	out, err = execute(t, VersionCmd(found, "1.0.0"), "version", "--json")
-	var v versionInfo
-	if err != nil || json.Unmarshal([]byte(out), &v) != nil || v != (versionInfo{CLI: "1.0.0", Kit: "1.0.0", KitDir: "/kit", KitSource: "env"}) {
-		t.Errorf("json = %q, %v", out, err)
+	out, _ = execute(t, VersionCmd(newSvc(fakeLocator{}, &fakeEngine{}), "1.0.0"), "version")
+	if out != "aps 1.0.0\nkit 9.9.9 (embedded)\n" {
+		t.Errorf("text: %q", out)
 	}
-	missing := application.NewService(fakeLocator{err: application.ErrNotFound}, nil)
-	out, err = execute(t, VersionCmd(missing, "1.0.0"), "version")
-	if err != nil || !strings.HasPrefix(out, "aps 1.0.0\nkit: not found") {
-		t.Errorf("missing kit: %q, %v", out, err)
-	}
-	out, err = execute(t, VersionCmd(missing, "1.0.0"), "version", "--json")
-	v = versionInfo{}
-	if err != nil || json.Unmarshal([]byte(out), &v) != nil || v.Kit != "" || v.KitError == "" {
-		t.Errorf("missing kit json: %q, %v", out, err)
-	}
-	other := application.NewService(fakeLocator{err: errors.New("disk on fire")}, nil)
-	if _, err := execute(t, VersionCmd(other, "1.0.0"), "version"); exitCode(err) != sharedkernel.ExitUsage {
-		t.Errorf("unexpected locator error: exit %d", exitCode(err))
+	svc := newSvc(fakeLocator{kit: application.Kit{Dir: "/k", Version: "2", Source: "env"}, ok: true}, &fakeEngine{})
+	out, _ = execute(t, VersionCmd(svc, "1.0.0"), "version")
+	if out != "aps 1.0.0\nkit 2 (/k, found via env)\n" {
+		t.Errorf("override: %q", out)
 	}
 }
 
 func TestFlagCompletion(t *testing.T) {
 	t.Parallel()
-	svc := application.NewService(fakeLocator{kit: testKit}, &fakeRunner{})
-	out, err := execute(t, NewCmd(svc), cobra.ShellCompRequestCmd, "new", "--lang", "")
+	out, err := execute(t, NewCmd(newSvc(fakeLocator{}, &fakeEngine{})), cobra.ShellCompRequestCmd, "new", "--lang", "")
 	if err != nil || !strings.Contains(out, "python\n") || !strings.Contains(out, "rust\n") {
 		t.Errorf("completion = %q, %v", out, err)
 	}
 }
 
-// TestFlagsMatchScaffoldScript guards against drift between aps new and scaffold.sh: every option
-// scaffold.sh parses must be an aps new flag, and the reverse.
-func TestFlagsMatchScaffoldScript(t *testing.T) {
+// TestFlagsMatchTheEngine: aps new's flags are the scaffolding engine's options (scaffold.sh's command
+// line), minus --version and --help, which aps answers itself.
+func TestFlagsMatchTheEngine(t *testing.T) {
 	t.Parallel()
-	src, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "skills", "agentic-project-standard", "scaffold.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	inScript := map[string]bool{}
-	for _, m := range regexp.MustCompile(`(?m)^\s+--([a-z][a-z-]*)\)`).FindAllStringSubmatch(string(src), -1) {
-		inScript[m[1]] = true
-	}
-	delete(inScript, "version") // aps version reports it
-	inCLI := map[string]bool{}
-	for _, f := range ScaffoldFlags() {
-		inCLI[f.Name] = true
-		takesValue := regexp.MustCompile(`--` + regexp.QuoteMeta(f.Name) + `\)[^\n]*shift 2`).MatchString(string(src))
-		if takesValue == f.Bool {
-			t.Errorf("--%s: aps says bool=%v, but scaffold.sh shift 2 = %v", f.Name, f.Bool, takesValue)
+	var inEngine []string
+	for _, o := range scaffolding.OptionNames() {
+		if o != "--version" && o != "--help" && o != "-h" {
+			inEngine = append(inEngine, strings.TrimPrefix(o, "--"))
 		}
 	}
-	if !reflect.DeepEqual(keys(inScript), keys(inCLI)) {
-		t.Errorf("scaffold.sh options %v\naps new flags      %v", keys(inScript), keys(inCLI))
+	var inCLI []string
+	for _, f := range ScaffoldFlags() {
+		inCLI = append(inCLI, f.Name)
 	}
-}
-
-func keys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
+	sort.Strings(inCLI)
+	if !reflect.DeepEqual(inEngine, inCLI) {
+		t.Errorf("engine options %v\naps new flags  %v", inEngine, inCLI)
 	}
-	sort.Strings(out)
-	return out
 }

@@ -6,6 +6,7 @@ package domain
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -173,15 +174,7 @@ func ParseArgs(args []string) (Options, error) {
 		}
 		return o, nil
 	}
-	str := map[string]*string{
-		"--lang": &o.Lang, "--iac": &o.IAC, "--framework": &o.Framework, "--addons": &o.Addons, "--profile": &o.Profile,
-		"--ci": &o.CI, "--deploy": &o.Deploy, "--agents": &o.Agents, "--name": &o.Name, "--module": &o.Module,
-		"--ai-attribution": &o.AIAttribution, "--python": &o.Python, "--line-length": &o.LineLength,
-	}
-	flags := map[string]*bool{
-		"--no-ai": &o.NoAI, "--json": &o.JSON, "--dry-run": &o.DryRun, "--interactive": &o.Interactive,
-		"--version": &o.ShowVersion, "-h": &o.ShowHelp, "--help": &o.ShowHelp,
-	}
+	str, flags := optionMaps(&o)
 	for rest := args; len(rest) > 0; {
 		a := rest[0]
 		rest = rest[1:]
@@ -216,6 +209,35 @@ func ParseArgs(args []string) (Options, error) {
 		}
 	}
 	return o, nil
+}
+
+// optionMaps returns the command line's value options and switches, bound to o's fields.
+func optionMaps(o *Options) (map[string]*string, map[string]*bool) {
+	str := map[string]*string{
+		"--lang": &o.Lang, "--iac": &o.IAC, "--framework": &o.Framework, "--addons": &o.Addons, "--profile": &o.Profile,
+		"--ci": &o.CI, "--deploy": &o.Deploy, "--agents": &o.Agents, "--name": &o.Name, "--module": &o.Module,
+		"--ai-attribution": &o.AIAttribution, "--python": &o.Python, "--line-length": &o.LineLength,
+	}
+	flags := map[string]*bool{
+		"--no-ai": &o.NoAI, "--json": &o.JSON, "--dry-run": &o.DryRun, "--interactive": &o.Interactive,
+		"--version": &o.ShowVersion, "-h": &o.ShowHelp, "--help": &o.ShowHelp,
+	}
+	return str, flags
+}
+
+// OptionNames lists every option the command line takes (scaffold.sh's and aps new's), sorted.
+func OptionNames() []string {
+	var o Options
+	str, flags := optionMaps(&o)
+	names := []string{"--ddd", "--no-ddd"}
+	for n := range str {
+		names = append(names, n)
+	}
+	for n := range flags {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // SplitList splits a comma list as scaffold.sh does: spaces removed, empty items dropped.

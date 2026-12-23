@@ -67,6 +67,16 @@ can embed the kit). Lint and vulnerability checks use golangci-lint and govulnch
 | [mousetrap](https://github.com/inconshreveable/mousetrap) v1.1.0 | Windows-only: detects a double-clicked binary (cobra dependency) | Apache-2.0 |
 | [go-toml](https://github.com/pelletier/go-toml) v2.4.3 | Reads the kit's manifests (kit.toml and the layer manifests), rejecting unknown keys | MIT (GitHub's license detector shows "other" because the file starts with a title line; the text is MIT) |
 
+## Releasing aps
+Used only by `.github/workflows/release.yml`, on a version tag. Pinned there by version and commit SHA.
+
+| Tool | Used for | License |
+|---|---|---|
+| [GoReleaser](https://github.com/goreleaser/goreleaser) v2.20.5 (OSS) | Builds aps for each platform, archives, `checksums.txt`; no Pro feature is used | MIT |
+| [goreleaser-action](https://github.com/goreleaser/goreleaser-action) v7.3.0 | Runs GoReleaser in the workflow | MIT |
+| [Syft](https://github.com/anchore/syft) v1.57.2, via [sbom-action](https://github.com/anchore/sbom-action) v0.24.4 | An SPDX SBOM for each archive | Apache-2.0 |
+| [actions/attest](https://github.com/actions/attest) v4.2.2 | Build-provenance attestations for every released file (verify: `gh attestation verify`) | MIT |
+
 ## Frameworks (Python)
 | Tool | Used for | License |
 |---|---|---|

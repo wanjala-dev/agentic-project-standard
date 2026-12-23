@@ -1,11 +1,10 @@
 // Package api is the kit module's driving adapter: the `aps new`, `aps doctor` and `aps version`
-// commands. It stays thin: parse flags into a typed command, call the use case, map the result to an
-// exit code.
+// commands, and the hidden ones scaffold.sh and doctor.sh hand their command lines to. It stays thin:
+// parse flags into a typed command, call the use case, map the result to an exit code.
 package api
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 
@@ -15,16 +14,16 @@ import (
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/sharedkernel"
 )
 
-// ScaffoldFlag mirrors one option of scaffold.sh. A test checks the list against scaffold.sh's own
-// option parser, so an option added to the script and not here (or the reverse) fails the build.
+// ScaffoldFlag mirrors one option of the scaffolding engine's command line (scaffold.sh's). A test checks
+// the list against the engine's parser, so an option added there and not here (or the reverse) fails.
 type ScaffoldFlag struct {
 	Name   string
 	Bool   bool
 	Usage  string
-	Values []string // shell-completion candidates; scaffold.sh still does the validation
+	Values []string // shell-completion candidates; the engine does the validation
 }
 
-// ScaffoldFlags returns scaffold.sh's options in the order aps passes them.
+// ScaffoldFlags returns the scaffold options in the order aps passes them.
 func ScaffoldFlags() []ScaffoldFlag {
 	return []ScaffoldFlag{
 		{Name: "lang", Usage: "language stack", Values: []string{"python", "typescript", "go", "rust", "ruby", "none"}},
@@ -72,21 +71,17 @@ func result(stdout io.Writer, asJSON bool, code int, err error) error {
 func NewCmd(svc *application.Service) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "new [dir]",
-		Short: "Scaffold a project (runs the kit's scaffold.sh)",
+		Short: "Scaffold a project from the kit",
 		Long: "Scaffold a project into dir. It never overwrites: existing files are listed as skipped.\n" +
-			"Only the flags you set are passed to scaffold.sh, so its defaults apply. With no dir it asks on\n" +
-			"the terminal. The output and exit code are scaffold.sh's.",
+			"With no dir it asks on the terminal. The kit is the one embedded in aps, unless --kit or\n" +
+			"$" + "APS_KIT_DIR names a kit directory. scaffold.sh runs exactly this.",
 		Example: "  aps new my-svc --lang go --profile product\n" +
 			"  aps new api --framework django --deploy k8s --json\n" +
 			"  aps new site --lang typescript --dry-run",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			kitDir, workDir := globals(cmd)
-			engine, _ := cmd.Flags().GetString(flagEngine)
-			if engine != "script" && engine != "go" {
-				return sharedkernel.Usage(fmt.Errorf("--%s must be script or go, not %q", flagEngine, engine))
-			}
-			c := application.ScaffoldCommand{KitDir: kitDir, WorkDir: workDir, Flags: setFlags(cmd), Engine: engine == "go"}
+			c := application.ScaffoldCommand{KitDir: kitDir, WorkDir: workDir, Flags: setFlags(cmd)}
 			if len(args) == 1 {
 				c.Target = args[0]
 			}
@@ -106,15 +101,8 @@ func NewCmd(svc *application.Service) *cobra.Command {
 		}
 	}
 	cmd.MarkFlagsMutuallyExclusive("ddd", "no-ddd")
-	// Preview of the Go engine (the kit embedded in aps, described by manifests); hidden until it
-	// replaces scaffold.sh. See docs/adr/0002-scaffolding-engine-in-go-with-manifests.md.
-	cmd.Flags().String(flagEngine, "script", "scaffold with scaffold.sh (script) or the Go engine (go)")
-	_ = cmd.Flags().MarkHidden(flagEngine) // only fails for an unknown flag
 	return cmd
 }
-
-// flagEngine selects scaffold.sh or the Go engine.
-const flagEngine = "engine"
 
 // setFlags returns the scaffold options the user set, in ScaffoldFlags order.
 func setFlags(cmd *cobra.Command) []application.Flag {
@@ -140,18 +128,15 @@ func DoctorCmd(svc *application.Service) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "doctor [dir]",
-		Short: "Audit a repo against the standard (runs the kit's doctor.sh)",
+		Short: "Audit a repo against the standard",
 		Long: "Check whether a repo meets the standard, and say how to fix what doesn't. Read-only.\n" +
-			"Exit code: 0 = no failures (warnings allowed), 1 = at least one failure, 2 = usage error.",
+			"Exit code: 0 = no failures (warnings allowed), 1 = at least one failure, 2 = usage error.\n" +
+			"doctor.sh runs exactly this.",
 		Example: "  aps doctor\n  aps doctor ../svc --json",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			kitDir, workDir := globals(cmd)
-			engine, _ := cmd.Flags().GetString(flagEngine)
-			if engine != "script" && engine != "go" {
-				return sharedkernel.Usage(fmt.Errorf("--%s must be script or go, not %q", flagEngine, engine))
-			}
-			c := application.DoctorCommand{KitDir: kitDir, WorkDir: workDir, JSON: asJSON, Engine: engine == "go"}
+			c := application.DoctorCommand{KitDir: kitDir, WorkDir: workDir, JSON: asJSON}
 			if len(args) == 1 {
 				c.Target = args[0]
 			}
@@ -160,40 +145,58 @@ func DoctorCmd(svc *application.Service) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "machine-readable report on stdout")
-	// Preview of the Go doctor; hidden until it replaces doctor.sh (docs/adr/0002).
-	cmd.Flags().String(flagEngine, "script", "audit with doctor.sh (script) or the Go doctor (go)")
-	_ = cmd.Flags().MarkHidden(flagEngine) // only fails for an unknown flag
 	return cmd
+}
+
+// ScaffoldScriptCmd is what scaffold.sh runs: its command line, verbatim (the legacy positional form,
+// --help and --version included). Hidden: people and agents use scaffold.sh or aps new.
+func ScaffoldScriptCmd(svc *application.Service) *cobra.Command {
+	return &cobra.Command{
+		Use:                "__scaffold [scaffold.sh arguments]",
+		Hidden:             true,
+		DisableFlagParsing: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			code, err := svc.ScaffoldArgs(cmd.Context(), "", "", args)
+			return result(cmd.OutOrStdout(), false, code, err)
+		},
+	}
+}
+
+// DoctorScriptCmd is what doctor.sh runs: its command line, verbatim.
+func DoctorScriptCmd(svc *application.Service) *cobra.Command {
+	return &cobra.Command{
+		Use:                "__doctor [doctor.sh arguments]",
+		Hidden:             true,
+		DisableFlagParsing: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			code, err := svc.DoctorArgs(cmd.Context(), "", "", args)
+			return result(cmd.OutOrStdout(), false, code, err)
+		},
+	}
 }
 
 // versionInfo is `aps version --json`.
 type versionInfo struct {
 	CLI       string `json:"cli"`
-	Kit       string `json:"kit,omitempty"`
+	Kit       string `json:"kit"`
 	KitDir    string `json:"kit_dir,omitempty"`
-	KitSource string `json:"kit_source,omitempty"`
-	KitError  string `json:"kit_error,omitempty"`
+	KitSource string `json:"kit_source"`
 }
 
-// VersionCmd is `aps version`. A missing kit is reported, not an error: the CLI's version is still known.
+// VersionCmd is `aps version`.
 func VersionCmd(svc *application.Service, cliVersion string) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "version",
-		Short: "Print the CLI's version and the version of the kit it would run",
+		Short: "Print the CLI's version and the version of the kit it uses",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			kitDir, _ := globals(cmd)
-			v := versionInfo{CLI: cliVersion}
 			k, err := svc.Info(kitDir)
 			if err != nil {
-				if !errors.Is(err, application.ErrNotFound) {
-					return sharedkernel.Usage(err)
-				}
-				v.KitError = err.Error()
-			} else {
-				v.Kit, v.KitDir, v.KitSource = k.Version, k.Dir, k.Source
+				return sharedkernel.Usage(err)
 			}
+			v := versionInfo{CLI: cliVersion, Kit: k.Version, KitDir: k.Dir, KitSource: k.Source}
 			out := cmd.OutOrStdout()
 			if asJSON {
 				if err := json.NewEncoder(out).Encode(v); err != nil {
@@ -201,11 +204,9 @@ func VersionCmd(svc *application.Service, cliVersion string) *cobra.Command {
 				}
 				return nil
 			}
-			text := fmt.Sprintf("aps %s\n", v.CLI)
-			if v.KitError != "" {
-				text += fmt.Sprintf("kit: not found (%s)\n", v.KitError)
-			} else {
-				text += fmt.Sprintf("kit %s (%s, found via %s)\n", v.Kit, v.KitDir, v.KitSource)
+			text := fmt.Sprintf("aps %s\nkit %s (embedded)\n", v.CLI, v.Kit)
+			if v.KitDir != "" {
+				text = fmt.Sprintf("aps %s\nkit %s (%s, found via %s)\n", v.CLI, v.Kit, v.KitDir, v.KitSource)
 			}
 			if _, err := io.WriteString(out, text); err != nil {
 				return fmt.Errorf("writing version: %w", err)

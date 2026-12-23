@@ -5,7 +5,7 @@ Thanks for helping. The one rule: **every claim the standard makes has a test.**
 ## Setup
 ```bash
 git clone https://github.com/wanjala-dev/agentic-project-standard.git && cd agentic-project-standard
-selftest/run.sh core        # needs git, jq (and uv for the hook tests)
+selftest/run.sh core        # needs git, jq, Go 1.27+ (scaffold.sh builds aps from the checkout), uv for the hook tests
 selftest/run.sh security    # needs network
 selftest/run.sh python      # also: typescript, go, rust (each needs its toolchain)
 ```
@@ -23,7 +23,9 @@ No toolchain locally? Run a section in its pinned image, for example:
    `.claude-plugin/plugin.json` together when the change affects scaffolded projects.
 
 ## Adding a stack or add-on
-A stack is `stacks/<lang>/{files/, RULES.md}` plus `ci/<provider>/<lang>/`. It needs: a
+A stack is `stacks/<lang>/{files/, RULES.md}` plus `ci/<provider>/<lang>/`, each with a manifest beside it
+(`stacks/<lang>.toml`, `ci/<provider>/<lang>.toml`; see `kit.toml` and ADR 0002); an add-on is
+`stacks/python/addons/<name>/` with `<name>.toml`, and exists once its manifest does. It needs: a
 `scripts/check.sh` with the standard steps, architecture tests with scanner self-tests ("guard the
 guards"), a `scripts/new-module.sh`, pinned versions, and a `section_<lang>` in `selftest/run.sh` that
 proves the gate passes clean and catches each planted violation. Only add one that has worked in a

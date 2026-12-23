@@ -8,6 +8,7 @@ import (
 	"io"
 
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/scaffolding/application"
+	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/scaffolding/domain"
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/scaffolding/infrastructure"
 )
 
@@ -19,6 +20,9 @@ type Config struct {
 	StdinTerminal bool   // show prompts (interactive mode) only on a terminal
 	Revision      string // the VCS revision the binary was built from, recorded in the stamp
 }
+
+// OptionNames lists every option of the scaffold command line (scaffold.sh's and aps new's).
+func OptionNames() []string { return domain.OptionNames() }
 
 // Engine scaffolds projects.
 type Engine struct {

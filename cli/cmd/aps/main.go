@@ -1,7 +1,7 @@
-// Command aps is the command-line tool for the agentic-project-standard kit. It wraps the kit's scripts
-// (scaffold.sh, doctor.sh) and a project's scripts (scripts/check.sh, scripts/new-module.sh): aps passes
-// arguments through and returns their exit codes. The Go scaffolding engine, with the kit embedded,
-// is in preview behind `aps new --engine go` until it replaces scaffold.sh.
+// Command aps is the command-line tool for the agentic-project-standard kit. It scaffolds projects (aps
+// new) and audits repositories (aps doctor) from the kit embedded in it, and runs a project's own scripts
+// (aps check: scripts/check.sh; aps add module: scripts/new-module.sh). The kit's scaffold.sh and
+// doctor.sh are launchers for aps.
 //
 // This file is the composition root: it builds the adapters, wires each module's commands under one
 // root command, and turns the result into the process exit code.
@@ -12,11 +12,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"runtime/debug"
+	"strings"
 
 	"github.com/spf13/cobra"
 
+	agenticprojectstandard "github.com/wanjala-dev/agentic-project-standard"
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/doctor"
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/kit"
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/scaffolding"
@@ -28,14 +31,13 @@ import (
 // version is released together with the kit, so it equals the kit's VERSION file (the self-test checks
 // this). It is a variable only so a release build can stamp it with -ldflags "-X main.version=...";
 // nothing assigns it at run time.
-var version = "0.14.0"
+var version = "0.15.0"
 
 // env is the process environment main hands to run, so tests can supply their own.
 type env struct {
 	stdin          io.Reader
 	stdout, stderr io.Writer
 	getenv         func(string) string
-	executable     string // path of the running binary, to find a kit beside it
 	stdinTerminal  bool   // interactive prompts only on a terminal
 	stdoutTerminal bool   // the banner only on a terminal
 	revision       string // VCS revision of this build, recorded in a project's stamp
@@ -45,6 +47,15 @@ type env struct {
 func isTerminal(f *os.File) bool {
 	st, err := f.Stat()
 	return err == nil && st.Mode()&os.ModeCharDevice != 0
+}
+
+// embeddedVersion is the VERSION of the kit embedded in this binary.
+func embeddedVersion() string {
+	v, err := fs.ReadFile(agenticprojectstandard.Kit(), "VERSION")
+	if err != nil { // the embed is checked at build time; this can't happen in a built binary
+		return "unknown"
+	}
+	return strings.TrimSpace(string(v))
 }
 
 // buildRevision is the VCS revision Go stamped into this binary ("" when built without VCS info).
@@ -69,9 +80,8 @@ func buildRevision() string {
 }
 
 func main() {
-	exe, _ := os.Executable() // best effort: only used to find a kit beside the binary
 	os.Exit(run(context.Background(), os.Args[1:], env{
-		stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv, executable: exe,
+		stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv,
 		stdinTerminal: isTerminal(os.Stdin), stdoutTerminal: isTerminal(os.Stdout), revision: buildRevision(),
 	}))
 }
@@ -100,11 +110,11 @@ func newRoot(e env) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "aps",
 		Short: "Scaffold, audit and check projects built to the agentic-project-standard",
-		Long: "aps wraps the agentic-project-standard kit's scripts: scaffold.sh (aps new) and doctor.sh\n" +
-			"(aps doctor), and a project's scripts/check.sh (aps check) and scripts/new-module.sh (aps add\n" +
-			"module). The scripts stay the source of truth: aps passes arguments through and returns their\n" +
-			"exit codes. Usage errors exit 2.\n\n" +
-			"The kit is found from --kit, then $" + kit.EnvVar + ", then the directories above the aps binary.",
+		Long: "aps scaffolds projects (aps new) and audits repositories (aps doctor) from the\n" +
+			"agentic-project-standard kit embedded in it; the kit's scaffold.sh and doctor.sh run the same\n" +
+			"code. In a project it runs scripts/check.sh (aps check) and scripts/new-module.sh (aps add\n" +
+			"module) and returns their exit codes. Usage errors exit 2.\n\n" +
+			"--kit or $" + kit.EnvVar + " uses a kit directory instead of the embedded kit (kit development).",
 		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -112,7 +122,7 @@ func newRoot(e env) *cobra.Command {
 	root.SetIn(e.stdin)
 	root.SetOut(e.stdout)
 	root.SetErr(e.stderr)
-	root.PersistentFlags().String(sharedkernel.FlagKit, "", "kit directory or repository checkout (default: $"+kit.EnvVar+", then beside the binary)")
+	root.PersistentFlags().String(sharedkernel.FlagKit, "", "kit directory or repository checkout (default: $"+kit.EnvVar+", then the kit embedded in aps)")
 	root.PersistentFlags().StringP(sharedkernel.FlagDir, "C", "", "run as if aps was started in this directory")
 
 	runner := &process.Runner{Stdin: e.stdin, Stdout: e.stdout, Stderr: e.stderr}
@@ -120,7 +130,7 @@ func newRoot(e env) *cobra.Command {
 		Stdin: e.stdin, Stdout: e.stdout, Stderr: e.stderr, StdinTerminal: e.stdinTerminal, Revision: e.revision,
 	})
 	root.AddCommand(kit.Commands(kit.Config{
-		Runner: runner, Getenv: e.getenv, Executable: e.executable, CLIVersion: version, Engine: engine,
+		Getenv: e.getenv, CLIVersion: version, EmbeddedVersion: embeddedVersion(), Engine: engine,
 		Doctor: doctor.New(doctor.Config{Stdout: e.stdout, Stderr: e.stderr}),
 	})...)
 	root.AddCommand(workspace.Commands(workspace.Config{Runner: runner, Getenv: e.getenv})...)

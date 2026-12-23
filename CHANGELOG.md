@@ -4,6 +4,35 @@ Projects record the version they were scaffolded from in `.agentic-standard.json
 warns when a project is behind. To upgrade a project: read the entries since its version, re-run the
 scaffold (it never overwrites) and merge the files it lists as skipped, then update the version stamp.
 
+## 0.15.0
+- **aps is the implementation; scaffold.sh and doctor.sh launch it** (step 4 of
+  `docs/adr/0002-scaffolding-engine-in-go-with-manifests.md`). `aps new` and `aps doctor` run the Go engine
+  and doctor with the kit embedded in the binary (the `--engine` preview flags are gone). scaffold.sh and
+  doctor.sh take the same arguments and give the same output as before, and now get aps for the kit's
+  VERSION:
+  1. `$APS_BIN`, if set;
+  2. a release, downloaded once, checked against the release's `checksums.txt`, and, with `gh` installed
+     and logged in, its build-provenance attestation (otherwise checksum only, with a warning;
+     `APS_REQUIRE_ATTESTATION=1` makes it an error);
+  3. a build from the checkout the skill is, with Go 1.27+;
+  4. otherwise an error that says how to get it. A failed check never falls back.
+  **Until the first release is published, scaffold.sh and doctor.sh need Go 1.27+.**
+- **Releases:** a GoReleaser (OSS) config and a release workflow that runs only on a `v<VERSION>` tag the
+  owner pushes: binaries for linux, macOS and Windows (amd64, arm64), `checksums.txt`, an SBOM per archive,
+  and build-provenance attestations for every file. No release has been published yet.
+- **Add-ons are the manifests that exist:** no list of add-ons anywhere; every
+  `stacks/python/addons/<name>.toml` is one, and `--addons` errors list them (now sorted: ai, celery,
+  django, postgres).
+- `aps version` reports the embedded kit; `--kit` / `$APS_KIT_DIR` still select a kit directory, and the
+  binary no longer looks for a kit beside itself.
+- Removed: the bash implementations of scaffolding and doctor, the frameworks' `omit` files (the manifests
+  carry them), and the parity tests that compared the two implementations (their job is done; every
+  self-test section now scaffolds through scaffold.sh, and so through aps).
+- Self-test `cli`: the launcher's paths (a build in a checkout gives the same tree as `aps new`; a release
+  downloaded, verified, cached and run without Go; a tampered release refused with no fallback; the message
+  with neither Go nor a release). CI installs Go for every section.
+- Scaffolded projects get the same files as in 0.14.0.
+
 ## 0.14.0
 - **doctor in Go** (step 3 of `docs/adr/0002-scaffolding-engine-in-go-with-manifests.md`): the same checks,
   details, fixes, `--json` and exit codes as `doctor.sh`, comparing hook scripts with the kit embedded in
