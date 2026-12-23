@@ -64,6 +64,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "config.health.HealthCheckMiddleware",  # first: probes must not depend on host or HTTPS checks
+    "config.health.RouteMiddleware",  # names the request's route for the request log (config/telemetry.py)
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",  # static files, right after the security headers
     "corsheaders.middleware.CorsMiddleware",

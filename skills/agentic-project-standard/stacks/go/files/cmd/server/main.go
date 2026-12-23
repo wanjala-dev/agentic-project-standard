@@ -5,7 +5,8 @@
 //	server migrate    apply schema migrations, then exit (run as its own step or Job, never at startup)
 //
 // /healthz answers while the process is alive; /readyz answers once it can take traffic. On SIGTERM
-// it stops accepting work, drains in-flight requests and exits 0.
+// it stops accepting work, drains in-flight requests and exits 0. Each request is logged as one JSON
+// line with its ID (telemetry.go).
 package main
 
 import (
@@ -24,7 +25,7 @@ import (
 const shutdownTimeout = 20 * time.Second // keep below the pod's terminationGracePeriodSeconds
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger := slog.New(contextHandler{slog.NewJSONHandler(os.Stdout, nil)})
 	if err := run(os.Args[1:], logger); err != nil {
 		logger.Error("exiting", "error", err)
 		os.Exit(1)
@@ -53,7 +54,7 @@ func run(args []string, logger *slog.Logger) error {
 func serve(ctx context.Context, addr string, logger *slog.Logger) error {
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           routes(),
+		Handler:           withTelemetry(routes(), logger),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

@@ -1,5 +1,7 @@
 """The Flask composition root keeps the runtime contract."""
 
+import logging
+
 import pytest
 from flask.testing import FlaskClient
 
@@ -36,3 +38,14 @@ def test_readiness_fails_when_a_check_fails(monkeypatch: pytest.MonkeyPatch):
 def test_migrate_and_unknown_commands():
     assert main(["migrate"]) == 0
     assert main(["nope"]) == 2
+
+
+def test_requests_are_logged_with_their_route_pattern_and_id(caplog: pytest.LogCaptureFixture):
+    client_ = app_module.create_app(Settings()).test_client()
+    logging.getLogger().addHandler(caplog.handler)  # create_app's dictConfig replaced the root handlers
+    caplog.set_level(logging.INFO, logger="config.telemetry")
+    response = client_.get("/api/docs/someone@example.com", headers={"X-Request-ID": "edge-1"})
+    assert response.headers["X-Request-ID"] == "edge-1"
+    (line,) = [r for r in caplog.records if r.getMessage() == "request"]
+    assert line.__dict__["route"] == "/api/docs/<name>"  # the pattern, never the raw path
+    assert line.__dict__["status"] == response.status_code

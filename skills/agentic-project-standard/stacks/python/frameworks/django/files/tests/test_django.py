@@ -10,6 +10,7 @@ from django.test import Client
 
 from config.main import main
 from config.settings.base import database_from_url
+from config.telemetry import ROUTE_KEY, RequestTelemetry
 
 
 @pytest.mark.django_db
@@ -86,3 +87,34 @@ def test_postgres_full_text_search_is_available():
     User.objects.create(username="ada", first_name="Ada", last_name="Lovelace")
     found = User.objects.annotate(search=SearchVector("first_name", "last_name")).filter(search=SearchQuery("lovelace"))
     assert [u.username for u in found] == ["ada"]
+
+
+def test_requests_are_logged_with_their_route_pattern():
+    """config.wsgi wraps Django in the request log, and RouteMiddleware names the URL pattern that served it."""
+    assert isinstance(importlib.import_module("config.wsgi").application, RequestTelemetry)
+    response = Client().get("/api/schema/")
+    assert response.wsgi_request.META[ROUTE_KEY] == "/api/schema/"
+
+
+def test_a_task_carries_the_id_of_the_request_that_queued_it():
+    from types import SimpleNamespace
+
+    from config import celery, telemetry
+
+    token = telemetry.bind_request_id("edge-3")
+    try:
+        headers: dict[str, object] = {}
+        celery.carry_request_id(headers=headers)  # what Celery calls when the request queues the task
+    finally:
+        telemetry.release_request_id(token)
+    assert headers == {"request_id": "edge-3"}
+
+    task = SimpleNamespace(request=SimpleNamespace(request_id=headers["request_id"]))
+    celery.adopt_request_id(task_id="t1", task=task)  # in the worker, before the task runs
+    assert telemetry.current_request_id() == "edge-3"
+    celery.release_request_id(task_id="t1")
+    assert telemetry.current_request_id() is None
+
+    celery.adopt_request_id(task_id="t2", task=SimpleNamespace(request=SimpleNamespace()))
+    assert len(telemetry.current_request_id() or "") == 32  # queued outside a request: a fresh ID
+    celery.release_request_id(task_id="t2")

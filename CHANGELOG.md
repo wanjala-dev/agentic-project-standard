@@ -5,6 +5,21 @@ warns when a project is behind. To upgrade a project: read the entries since its
 scaffold (it never overwrites, and leaves out the kit files you deleted) and merge the files it lists as
 skipped, then update the version stamp.
 
+## 0.17.0
+- **Every request is named, costed and traceable.** Each starter's server keeps a valid incoming
+  `X-Request-ID` (or makes one), returns it, puts `request_id` on every line logged while serving the
+  request, and logs one `request` line with method, route, status and `duration_ms` when it ends (health
+  probes at debug). The route is the matched pattern, never the raw path. The runtime contract
+  (`docs/runbooks/runtime.md`) gains a "Requests" row.
+  - Django and Flask: `config/telemetry.py` wraps the WSGI app; each framework names the route. gunicorn's
+    access log is off (it logged the raw path), and the JSON formatter now adds `extra=` fields with plain
+    values. Django's Celery tasks run under the ID of the request that queued them.
+  - Go: `withTelemetry` and a `slog` handler that adds `request_id` to lines logged with the request's
+    context. Plain Python, TypeScript and Rust: the same in their small servers.
+  - Encore and Rails already had their own (Encore traces each request; Rails tags lines with the request
+    ID); the contract says so.
+- The day-one checklist's labels say what is now shipped; tasks and queries are still yours to cost.
+
 ## 0.16.2
 - **The day-one checklist now says which items the starters don't ship.** It listed feature flags,
   rate limiting, an audit log, request telemetry and correlation IDs alongside things the scaffold

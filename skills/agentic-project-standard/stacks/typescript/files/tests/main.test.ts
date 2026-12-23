@@ -2,7 +2,7 @@
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makeServer, run } from '../src/main.js';
+import { log, makeServer, run } from '../src/main.js';
 
 function get(port: number, path: string): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -10,6 +10,22 @@ function get(port: number, path: string): Promise<number> {
       res.resume();
       resolve(res.statusCode ?? 0);
     });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+function requestId(port: number, path: string, id: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      { host: '127.0.0.1', port, path, method: 'GET', headers: { 'X-Request-ID': id } },
+      (res) => {
+        res.resume();
+        res.on('end', () => {
+          resolve(String(res.headers['x-request-id']));
+        });
+      },
+    );
     req.on('error', reject);
     req.end();
   });
@@ -35,6 +51,43 @@ describe('main', () => {
         }),
       );
     }
+  });
+
+  it('gives each request an ID and logs one line that names and costs it', async () => {
+    const lines: Record<string, unknown>[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      lines.push(JSON.parse(String(chunk)) as Record<string, unknown>);
+      return true;
+    });
+    vi.stubEnv('LOG_LEVEL', 'debug');
+    const server = makeServer();
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      expect(await requestId(port, '/healthz', 'edge-1')).toBe('edge-1');
+      expect(await requestId(port, '/u/someone@example.com', 'a b')).toMatch(/^[0-9a-f]{32}$/); // replaced
+    } finally {
+      await new Promise<void>((resolve) =>
+        server.close(() => {
+          resolve();
+        }),
+      );
+    }
+    const requests = lines.filter((l) => l['msg'] === 'request');
+    expect(requests[0]).toMatchObject({
+      level: 'debug',
+      route: '/healthz',
+      status: 200,
+      request_id: 'edge-1',
+    });
+    expect(requests[1]).toMatchObject({ level: 'info', route: 'unmatched', status: 404, method: 'GET' });
+    expect(typeof requests[1]?.['duration_ms']).toBe('number');
+  });
+
+  it('logs health probes only at LOG_LEVEL=debug', () => {
+    const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    log('debug', 'quiet');
+    expect(write).not.toHaveBeenCalled();
   });
 
   it('runs migrate and rejects unknown commands', async () => {

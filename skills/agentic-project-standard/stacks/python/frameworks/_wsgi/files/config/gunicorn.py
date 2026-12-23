@@ -17,6 +17,5 @@ graceful_timeout = 20  # keep below the pod's terminationGracePeriodSeconds (30)
 keepalive = 5
 # Worker heartbeats go to tmpfs, so a read-only root filesystem works and a slow disk can't stall them.
 worker_tmp_dir = "/dev/shm" if os.path.isdir("/dev/shm") else None  # noqa: S108 - tmpfs, as gunicorn recommends
-accesslog = "-"
-access_log_format = '{"method": "%(m)s", "path": "%(U)s", "status": %(s)s, "duration_ms": %(M)s}'
+accesslog = None  # config.telemetry logs each request instead: the route pattern, not the raw path, and its ID
 logconfig_dict = logging_config(os.environ.get("LOG_LEVEL", "INFO"))

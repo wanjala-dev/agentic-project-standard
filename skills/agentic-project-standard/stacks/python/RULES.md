@@ -31,5 +31,6 @@ pytest, pyright or mypy in strict mode.
    code. Architecture tests and tooling must be able to import or scan anything safely.
 9. **Async:** don't mix sync DB/HTTP calls into async code paths. Pick one model per service, and
    if both exist, isolate the sync calls in a thread pool explicitly.
-10. **Logging:** module-level `logger = logging.getLogger(__name__)`, structured context (IDs,
-    tenant, correlation ID) on every line, `logger.exception` in except blocks, no PII or secrets.
+10. **Logging:** module-level `logger = logging.getLogger(__name__)`, structured context as fields
+    (`logger.info("charged", extra={"order_id": order.id})`; the JSON formatter adds plain values and the
+    request ID), `logger.exception` in except blocks, no PII or secrets.
