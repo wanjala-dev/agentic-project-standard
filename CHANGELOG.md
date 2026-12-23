@@ -27,6 +27,10 @@ scaffold (it never overwrites) and merge the files it lists as skipped, then upd
 - **TypeScript stack:** the architecture tests can target another modules directory
   (`ARCH_MODULES_DIR`); `node:test` calls are known-safe for `no-floating-promises`.
 - **Local Postgres** URL gains `?sslmode=disable` for drivers that default to TLS.
+- **Fix (all stacks): the local Postgres health check passed before Postgres accepted connections.** On first
+  boot the image initializes behind a temporary server that listens only on the Unix socket; `pg_isready`
+  over the socket reported ready, so a migrate Job could start and get "connection refused". The k8s probe,
+  compose health checks and self-test now check over TCP.
 
 ## 0.6.2
 - **Fix (Django): ORM models now live where architecture.md §3 says,** in one Django app per module at

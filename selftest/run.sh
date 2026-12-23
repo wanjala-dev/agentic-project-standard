@@ -385,7 +385,7 @@ start_services() {
   docker run -d --name "$pre-kv" --network "$svc_net" -p "127.0.0.1:$kv_port:6379" \
     valkey/valkey:9.2.2-trixie@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d >/dev/null \
     && cleanups=("docker rm -f $pre-kv" ${cleanups[@]+"${cleanups[@]}"})
-  for _ in $(seq 1 60); do docker exec "$pre-pg" pg_isready -U app -d app >/dev/null 2>&1 && break; sleep 1; done
+  for _ in $(seq 1 60); do docker exec "$pre-pg" pg_isready -h 127.0.0.1 -U app -d app >/dev/null 2>&1 && break; sleep 1; done
   export DATABASE_URL="postgresql://app:local-only@127.0.0.1:$pg_port/app" REDIS_URL="redis://127.0.0.1:$kv_port/1" CELERY_BROKER_URL="redis://127.0.0.1:$kv_port/0"
 }
 

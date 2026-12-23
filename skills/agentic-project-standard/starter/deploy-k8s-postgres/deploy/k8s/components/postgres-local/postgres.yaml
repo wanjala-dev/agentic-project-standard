@@ -47,8 +47,10 @@ spec:
             - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
           envFrom:
             - secretRef: { name: postgres-local }
+          # Over TCP, as clients connect: on first boot the image initializes behind a temporary server that
+          # listens only on the Unix socket, so a socket check reports ready while connections are refused.
           readinessProbe:
-            exec: { command: [pg_isready, -U, app, -d, app] }
+            exec: { command: [pg_isready, -h, 127.0.0.1, -U, app, -d, app] }
             periodSeconds: 5
           resources:
             requests: { cpu: 50m, memory: 128Mi }
