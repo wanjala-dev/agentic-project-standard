@@ -1,6 +1,7 @@
 // Command aps is the command-line tool for the agentic-project-standard kit. It wraps the kit's scripts
-// (scaffold.sh, doctor.sh) and a project's scripts (scripts/check.sh, scripts/new-module.sh): the
-// scripts stay the source of truth, aps passes arguments through and returns their exit codes.
+// (scaffold.sh, doctor.sh) and a project's scripts (scripts/check.sh, scripts/new-module.sh): aps passes
+// arguments through and returns their exit codes. The Go scaffolding engine, with the kit embedded,
+// is in preview behind `aps new --engine go` until it replaces scaffold.sh.
 //
 // This file is the composition root: it builds the adapters, wires each module's commands under one
 // root command, and turns the result into the process exit code.
@@ -12,10 +13,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 
 	"github.com/spf13/cobra"
 
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/kit"
+	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/scaffolding"
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/sharedplatform/process"
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/workspace"
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/sharedkernel"
@@ -24,7 +27,7 @@ import (
 // version is released together with the kit, so it equals the kit's VERSION file (the self-test checks
 // this). It is a variable only so a release build can stamp it with -ldflags "-X main.version=...";
 // nothing assigns it at run time.
-var version = "0.11.0"
+var version = "0.12.0"
 
 // env is the process environment main hands to run, so tests can supply their own.
 type env struct {
@@ -32,12 +35,43 @@ type env struct {
 	stdout, stderr io.Writer
 	getenv         func(string) string
 	executable     string // path of the running binary, to find a kit beside it
+	stdinTerminal  bool   // interactive prompts only on a terminal
+	stdoutTerminal bool   // the banner only on a terminal
+	revision       string // VCS revision of this build, recorded in a project's stamp
+}
+
+// isTerminal reports whether f is a character device (a terminal), without a dependency.
+func isTerminal(f *os.File) bool {
+	st, err := f.Stat()
+	return err == nil && st.Mode()&os.ModeCharDevice != 0
+}
+
+// buildRevision is the VCS revision Go stamped into this binary ("" when built without VCS info).
+func buildRevision() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	rev, dirty := "", false
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			rev = s.Value
+		case "vcs.modified":
+			dirty = s.Value == "true"
+		}
+	}
+	if rev != "" && dirty {
+		rev += "-dirty"
+	}
+	return rev
 }
 
 func main() {
 	exe, _ := os.Executable() // best effort: only used to find a kit beside the binary
 	os.Exit(run(context.Background(), os.Args[1:], env{
 		stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv, executable: exe,
+		stdinTerminal: isTerminal(os.Stdin), stdoutTerminal: isTerminal(os.Stdout), revision: buildRevision(),
 	}))
 }
 
@@ -81,7 +115,11 @@ func newRoot(e env) *cobra.Command {
 	root.PersistentFlags().StringP(sharedkernel.FlagDir, "C", "", "run as if aps was started in this directory")
 
 	runner := &process.Runner{Stdin: e.stdin, Stdout: e.stdout, Stderr: e.stderr}
-	root.AddCommand(kit.Commands(kit.Config{Runner: runner, Getenv: e.getenv, Executable: e.executable, CLIVersion: version})...)
+	engine := scaffolding.New(scaffolding.Config{
+		Stdin: e.stdin, Stdout: e.stdout, Stderr: e.stderr, StdinTerminal: e.stdinTerminal, Revision: e.revision,
+	})
+	root.AddCommand(kit.Commands(kit.Config{Runner: runner, Getenv: e.getenv, Executable: e.executable, CLIVersion: version, Engine: engine})...)
 	root.AddCommand(workspace.Commands(workspace.Config{Runner: runner, Getenv: e.getenv})...)
+	addBanner(root, e, version)
 	return root
 }

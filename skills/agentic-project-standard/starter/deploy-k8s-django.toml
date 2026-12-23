@@ -1,0 +1,4 @@
+# --deploy k8s with Django: the Celery worker, Valkey and Django's local settings.
+schema = 1
+description = "Kubernetes + Django: Celery worker, Valkey, local Django settings"
+tree = "."

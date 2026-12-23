@@ -1,0 +1,18 @@
+# Flask: a small runnable service with gunicorn (the _wsgi layer).
+schema = 1
+description = "Flask framework"
+tree = "files"
+executable = ["scripts/*.sh"]
+lang = "python"
+omit = ["components/main.py", "tests/test_main.py"]
+files = [{ src = "RULES.md", dest = ".claude/rules/flask.md" }]
+
+[[requires]]
+when = { lang_not = ["", "python"] }
+error = "--framework flask needs --lang python"
+
+[[transform]]   # with Postgres, the readiness check needs the driver
+files = ["pyproject.toml"]
+when = { addons_has = "postgres" }
+regex = '^([[:space:]]*)# ("psycopg\[binary\][^"]*",)  \(postgres add-on\)$'
+with = "${1}${2}"

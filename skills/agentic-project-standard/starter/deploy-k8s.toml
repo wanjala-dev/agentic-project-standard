@@ -1,0 +1,46 @@
+# --deploy k8s: Kustomize base and overlays, a k3d cluster config, scripts/k8s.sh and the runbook.
+schema = 1
+description = "Kubernetes: Kustomize base, local and prod overlays, k3d, scripts/k8s.sh"
+tree = "."
+executable = ["scripts/*.sh"]
+
+# The overlays list every optional component; keep the ones this project has.
+[[transform]]
+files = ["deploy/k8s/overlays/*/kustomization.yaml"]
+when = { addons_lacks = "postgres" }
+drop_lines_containing = "components/postgres-local"
+
+[[transform]]
+files = ["deploy/k8s/overlays/*/kustomization.yaml"]
+when = { framework_not = "django" }
+drop_lines_containing = "components/valkey-local"
+
+[[transform]]
+files = ["deploy/k8s/overlays/*/kustomization.yaml"]
+when = { framework_not = "django" }
+drop_lines_containing = "components/celery"
+
+[[transform]]
+files = ["deploy/k8s/overlays/*/kustomization.yaml"]
+when = { framework_not = "django" }
+drop_lines_containing = "components/django"
+
+[[transform]]
+files = ["deploy/k8s/overlays/*/kustomization.yaml"]
+when = { framework_not = "encore" }
+drop_lines_containing = "components/encore"
+
+[[transform]]
+files = ["deploy/k8s/overlays/*/kustomization.yaml"]
+when = { framework_not = "encore" }
+drop_lines_containing = "# encore"
+
+[[transform]]
+files = ["deploy/k8s/overlays/*/kustomization.yaml"]
+when = { framework_not = "rails" }
+drop_lines_containing = "components/rails"
+
+[[transform]]   # no component left: no components: key
+files = ["deploy/k8s/overlays/*/kustomization.yaml"]
+drop_lines_matching = "^components:"
+unless_contains = "../components/"

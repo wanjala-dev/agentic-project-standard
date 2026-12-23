@@ -56,6 +56,16 @@ func (l Locator) Locate(explicit string) (application.Kit, error) {
 		application.ErrNotFound, EnvVar, SkillRel)
 }
 
+// Override implements application.OverrideLocator: the --kit flag, then $APS_KIT_DIR; ok is false when
+// neither is set.
+func (l Locator) Override(explicit string) (application.Kit, bool, error) {
+	if explicit == "" && (l.Getenv == nil || l.Getenv(EnvVar) == "") {
+		return application.Kit{}, false, nil
+	}
+	k, err := l.Locate(explicit)
+	return k, err == nil, err
+}
+
 func fromExplicit(dir, source, what string) (application.Kit, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {

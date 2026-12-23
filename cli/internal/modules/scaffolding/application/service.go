@@ -1,0 +1,300 @@
+// Package application holds the scaffolding use case: resolve the choices, plan, render and write a
+// project from the kit's manifests, and report what was done. Its ports are the kit's files, the
+// project's filesystem and git.
+package application
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/scaffolding/domain"
+)
+
+// KitSource loads a kit. dir "" means the kit embedded in the binary.
+type KitSource interface {
+	Load(dir string) (*domain.Kit, error)
+}
+
+// Target is the filesystem the project is written to.
+type Target interface {
+	Exists(path string) bool
+	IsDir(path string) bool
+	Abs(path string) (string, error)
+	MkdirAll(path string) error
+	WriteNew(path string, data []byte, mode fs.FileMode) error // fails if path exists
+}
+
+// VCS initializes the project's repository.
+type VCS interface {
+	TopLevel(ctx context.Context, dir string) (string, bool)
+	Init(ctx context.Context, dir string) error
+}
+
+// Request is one scaffold run: scaffold.sh's command line and the terminal it runs on.
+type Request struct {
+	KitDir        string // "" = the embedded kit
+	WorkDir       string // a relative target is relative to this ("" = the current directory)
+	Args          []string
+	Stdin         io.Reader
+	Stdout        io.Writer
+	Stderr        io.Writer
+	StdinTerminal bool   // prompts are shown only on a terminal, as bash's read -p does
+	Revision      string // the VCS revision the binary was built from, for the stamp ("" if unknown)
+}
+
+// Service runs the scaffolding use case.
+type Service struct {
+	kits   KitSource
+	target Target
+	vcs    VCS
+}
+
+// NewService wires the use case to its ports.
+func NewService(k KitSource, t Target, v VCS) *Service { return &Service{kits: k, target: t, vcs: v} }
+
+// Usage is the help text.
+const Usage = `Scaffold a project from the agentic-project-standard kit. Never overwrites an existing file:
+anything already present is listed as SKIPPED so you can merge it by hand.
+
+  aps new [options] <dir>        (no dir: asks for the essentials on a terminal)
+    --lang, --framework, --addons, --no-ai, --profile, --ci, --deploy, --ddd/--no-ddd, --agents,
+    --name, --module, --ai-attribution, --python, --line-length, --json, --dry-run, --interactive
+`
+
+// Scaffold runs one scaffold and returns the process exit code: 0, or 1 for a rejected choice or a
+// failure (reported as "error: ..." on stderr, as scaffold.sh does).
+func (s *Service) Scaffold(ctx context.Context, r Request) int {
+	if err := s.scaffold(ctx, r); err != nil {
+		_, _ = fmt.Fprintf(r.Stderr, "error: %v\n", err) // nowhere left to report a failed write
+		return 1
+	}
+	return 0
+}
+
+func (s *Service) scaffold(ctx context.Context, r Request) error {
+	o, err := domain.ParseArgs(r.Args)
+	if err != nil {
+		return err
+	}
+	k, err := s.kits.Load(r.KitDir)
+	if err != nil {
+		return fmt.Errorf("loading the kit: %w", err)
+	}
+	if o.ShowVersion {
+		_, err := fmt.Fprintln(r.Stdout, k.Version)
+		return wrapWrite(err)
+	}
+	if o.ShowHelp {
+		_, err := io.WriteString(r.Stdout, Usage)
+		return wrapWrite(err)
+	}
+	if o.Target == "" || o.Interactive {
+		if !o.Interactive && !r.StdinTerminal {
+			return errors.New("no target dir given and no terminal to ask on (see --help)")
+		}
+		if err := s.prompt(k, &o, r); err != nil {
+			return err
+		}
+	}
+	local := func(p string) string { // a path as the process sees it, honoring WorkDir
+		if r.WorkDir != "" && !filepath.IsAbs(p) {
+			return filepath.Join(r.WorkDir, p)
+		}
+		return p
+	}
+	a, err := domain.Resolve(k, o, func(t string) string {
+		if o.DryRun && !s.target.IsDir(local(t)) {
+			return t // a dry run creates nothing: the target stays as given
+		}
+		abs, err := s.target.Abs(local(t))
+		if err != nil {
+			return t
+		}
+		return abs
+	})
+	if err != nil {
+		if errors.Is(err, domain.ErrNotPorted) {
+			return fmt.Errorf("the aps engine can't scaffold this yet: %w", err)
+		}
+		return err
+	}
+	dir := local(a.Target)
+	if !a.DryRun {
+		if err := s.target.MkdirAll(dir); err != nil {
+			return err
+		}
+	}
+	plan, err := k.Plan(a, func(rel string) bool { return s.target.Exists(filepath.Join(dir, filepath.FromSlash(rel))) })
+	if err != nil {
+		if errors.Is(err, domain.ErrNotPorted) {
+			return fmt.Errorf("the aps engine can't scaffold this yet: %w", err)
+		}
+		return err
+	}
+	rep := Report{Plan: plan, KitVersion: k.Version}
+	if !a.DryRun {
+		if err := s.write(ctx, k, plan, dir, r.Revision, r.KitDir == "", &rep); err != nil {
+			return err
+		}
+	}
+	rep.Copied = plan.Copied()
+	if rep.Stamped {
+		rep.Copied = append(rep.Copied, StampPath)
+	}
+	if rep.Next, err = nextSteps(k, plan); err != nil {
+		return err
+	}
+	if a.JSON {
+		return wrapWrite(rep.WriteJSON(r.Stdout))
+	}
+	return wrapWrite(rep.WriteText(r.Stdout))
+}
+
+func wrapWrite(err error) error {
+	if err != nil {
+		return fmt.Errorf("writing the report: %w", err)
+	}
+	return nil
+}
+
+// write renders and writes every planned file, the empty directories, the stamp, and initializes git.
+func (s *Service) write(ctx context.Context, k *domain.Kit, plan *domain.Plan, dir, revision string, embedded bool, rep *Report) error {
+	for _, e := range plan.Entries {
+		data := e.Content
+		if !e.Generated {
+			src, err := fs.ReadFile(k.FS, e.Src)
+			if err != nil {
+				return fmt.Errorf("reading the kit's %s: %w", e.Src, err)
+			}
+			if data, err = plan.Render(e.Dest, src); err != nil {
+				return err
+			}
+		}
+		if err := s.target.WriteNew(filepath.Join(dir, filepath.FromSlash(e.Dest)), data, e.Mode); err != nil {
+			return err
+		}
+	}
+	for _, d := range plan.Dirs {
+		if err := s.target.MkdirAll(filepath.Join(dir, filepath.FromSlash(d))); err != nil {
+			return err
+		}
+	}
+	stamp := filepath.Join(dir, StampPath)
+	if !s.target.Exists(stamp) {
+		if err := s.target.WriteNew(stamp, Stamp(plan.Answers, k.Version, embedded, revision), 0o644); err != nil {
+			return err
+		}
+		rep.Stamped = true
+	}
+	// Only initialize a repository when the target isn't already inside one. A worktree's .git is a file,
+	// and a subdirectory of a repository has none: git init there would re-initialize the shared repository
+	// or nest a second one.
+	if top, ok := s.vcs.TopLevel(ctx, dir); ok {
+		rep.Git = fmt.Sprintf("already inside a git work tree (%s): git init skipped", top)
+		return nil
+	}
+	if err := s.vcs.Init(ctx, dir); err != nil {
+		return err
+	}
+	rep.Git = "initialized a git repository on main"
+	return nil
+}
+
+// prompt asks kit.toml's questions on stdin, as scaffold.sh's interactive mode does.
+func (s *Service) prompt(k *domain.Kit, o *domain.Options, r Request) error {
+	if _, err := fmt.Fprintf(r.Stdout, "agentic-project-standard %s: new project\n", k.Version); err != nil {
+		return wrapWrite(err)
+	}
+	in := bufio.NewReader(r.Stdin)
+	fields := map[string]*string{
+		"target": &o.Target, "lang": &o.Lang, "iac": &o.IAC, "framework": &o.Framework, "addons": &o.Addons,
+		"profile": &o.Profile, "ci": &o.CI, "deploy": &o.Deploy, "name": &o.Name, "module": &o.Module,
+	}
+	for _, p := range k.Manifest.Prompts {
+		v := domain.Vars{Str: map[string]string{}, List: map[string][]string{}}
+		for _, n := range domain.StringVars {
+			v.Str[n] = ""
+		}
+		for n, f := range fields {
+			v.Str[n] = *f
+		}
+		v.Str["target_base"] = path.Base(o.Target)
+		ok, err := p.When.Eval(v)
+		if err != nil {
+			return fmt.Errorf("prompt %s: %w", p.Var, err)
+		}
+		if !ok {
+			continue
+		}
+		def, err := domain.Interpolate(p.Default, v, nil)
+		if err != nil {
+			return fmt.Errorf("prompt %s: %w", p.Var, err)
+		}
+		hint := ""
+		if len(p.Choices) > 0 {
+			hint = " [" + strings.Join(p.Choices, "/") + "]"
+		}
+		for {
+			if r.StdinTerminal {
+				_, _ = fmt.Fprintf(r.Stderr, "%s%s (default: %s): ", p.Text, hint, def) // best effort, as read -p
+			}
+			line, err := in.ReadString('\n')
+			if err != nil { // read fails at end of input, even after a partial line
+				return errors.New("no input")
+			}
+			answer := strings.Trim(line, " \t\n")
+			if answer == "" {
+				answer = def
+			}
+			if len(p.Choices) == 0 || contains(p.Choices, answer) {
+				if p.NoneIsEmpty && answer == "none" {
+					answer = ""
+				}
+				if to, ok := p.Redirect[answer]; ok {
+					*fields[to], answer = answer, ""
+				}
+				*fields[p.Var] = answer
+				break
+			}
+			if _, err := fmt.Fprintf(r.Stdout, "  choose one of: %s\n", strings.Join(p.Choices, " ")); err != nil {
+				return wrapWrite(err)
+			}
+		}
+	}
+	return nil
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func nextSteps(k *domain.Kit, plan *domain.Plan) ([]string, error) {
+	var out []string
+	for _, n := range k.Manifest.Next {
+		ok, err := n.When.Eval(plan.Vars)
+		if err != nil {
+			return nil, fmt.Errorf("next step: %w", err)
+		}
+		if !ok {
+			continue
+		}
+		text, err := domain.Interpolate(n.Text, plan.Vars, nil)
+		if err != nil {
+			return nil, fmt.Errorf("next step: %w", err)
+		}
+		out = append(out, text)
+	}
+	return out, nil
+}

@@ -1,0 +1,4 @@
+# Strategic DDD docs (--ddd, on by default for the product profile).
+schema = 1
+description = "Strategic DDD: glossary, context map, bounded-context canvas"
+tree = "."

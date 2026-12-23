@@ -1,0 +1,4 @@
+# Flask with the postgres add-on: a readiness check that pings the database.
+schema = 1
+description = "Flask + postgres: database readiness"
+tree = "files"

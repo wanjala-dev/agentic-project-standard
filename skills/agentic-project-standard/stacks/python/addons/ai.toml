@@ -1,0 +1,13 @@
+# The ai add-on (Django only): pgvector, embeddings, LangGraph, a sample knowledge module.
+schema = 1
+description = "AI for Django: pgvector, embeddings, LangGraph, a knowledge module"
+tree = "files"
+files = [{ src = "RULES.md", dest = ".claude/rules/ai.md" }]
+
+[[requires]]
+when = { framework_not = "django" }
+error = "add-on 'ai' needs --framework django"
+
+[[requires]]
+when = { lang_not = "python" }
+error = "add-on 'ai' needs --lang python"

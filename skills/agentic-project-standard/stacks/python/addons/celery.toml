@@ -1,0 +1,9 @@
+# The celery add-on: the task-queue config and its architecture test.
+schema = 1
+description = "Celery: task queue config and rules"
+tree = "files"
+files = [{ src = "RULES.md", dest = ".claude/rules/celery.md" }]
+
+[[requires]]
+when = { lang_not = "python" }
+error = "add-on 'celery' needs --lang python"

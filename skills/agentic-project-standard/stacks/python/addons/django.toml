@@ -1,0 +1,15 @@
+# The django add-on: Django's rules and migration-safety tests. Kept as an add-on name for
+# compatibility: --addons django means --framework django.
+schema = 1
+description = "Django rules and migration tests (part of --framework django)"
+tree = "files"
+sets_framework = "django"
+files = [{ src = "RULES.md", dest = ".claude/rules/django.md" }]
+
+[[requires]]
+when = { framework = "flask" }
+error = "add-on 'django' conflicts with --framework flask"
+
+[[requires]]
+when = { lang_not = "python" }
+error = "add-on 'django' needs --lang python"

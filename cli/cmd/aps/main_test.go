@@ -128,3 +128,28 @@ func TestVersionMatchesKit(t *testing.T) {
 		t.Errorf("main.version = %s, kit VERSION = %s: bump them together", version, got)
 	}
 }
+
+// TestNewWithTheEngine runs the Go engine end to end with the kit embedded in the binary.
+func TestNewWithTheEngine(t *testing.T) {
+	dir := t.TempDir()
+	var out, errOut bytes.Buffer
+	code := run(t.Context(), []string{"-C", dir, "new", "--engine", "go", "--lang", "python", "--json", "--dry-run", "svc"}, env{
+		stdin: strings.NewReader(""), stdout: &out, stderr: &errOut, getenv: func(string) string { return "" },
+	})
+	if code != 0 || !strings.Contains(out.String(), `"dry_run": true`) || !strings.Contains(out.String(), `"pyproject.toml"`) {
+		t.Errorf("aps new --engine go: exit %d\n%s%s", code, out.String(), errOut.String())
+	}
+	out.Reset()
+	errOut.Reset()
+	code = run(t.Context(), []string{"new", "--engine", "rust", "svc"}, env{
+		stdin: strings.NewReader(""), stdout: &out, stderr: &errOut, getenv: func(string) string { return "" },
+	})
+	if code != 2 || !strings.Contains(errOut.String(), "--engine must be script or go") {
+		t.Errorf("--engine rust: exit %d %q", code, errOut.String())
+	}
+	if code := run(t.Context(), []string{"new", "--engine", "go", "--lang", "go", filepath.Join(dir, "g")}, env{
+		stdin: strings.NewReader(""), stdout: &out, stderr: &errOut, getenv: func(string) string { return "" },
+	}); code != 1 || !strings.Contains(errOut.String(), "can't scaffold this yet") {
+		t.Errorf("not yet ported: exit %d %q", code, errOut.String())
+	}
+}

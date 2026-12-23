@@ -1,0 +1,367 @@
+# The kit's composition, read by the aps engine (cli/internal/modules/scaffolding). It says which choices
+# a project is scaffolded with, how they are checked, and which layers are copied in which order. Each
+# layer is a directory of template files described by the manifest beside it: <layer dir>.toml.
+# Schema and design: docs/adr/0002-scaffolding-engine-in-go-with-manifests.md.
+#
+# Conditions ("when") are tables whose keys are AND-ed: lang = "python", framework = ["django", "flask"],
+# deploy_not = "none", addons_has = "postgres", addons_lacks = "ai", ddd = true, any = [{...}, {...}].
+# ${name} refers to an answer, a derived value (k8s_name, stack_line, python_nodot, kit_version) or a
+# [[value]] below.
+schema = 1
+
+# Never copied from any layer: editor and tool caches that may sit in a kit checkout.
+ignore = ["**/.DS_Store", "**/__pycache__/**", "**/.ruff_cache/**", "**/.pytest_cache/**", "**/node_modules/**", "**/target/**"]
+
+# Every project gets these directories, even empty.
+dirs = ["docs/adr", "docs/architecture", "docs/plans", "docs/runbooks", "docs/reference"]
+
+# ---- choices ----------------------------------------------------------------------------------------
+# ${value} in an error is the rejected value. "manifest" finds the layer that describes each value.
+
+[option.lang]
+values = ["python", "typescript", "go", "rust", "ruby", "none"]
+default = "python"
+error = "unknown --lang '${value}' (choose: python typescript go rust ruby none)"
+
+[option.iac]   # an infrastructure repo instead of an app: a project type of its own
+values = ["opentofu"]
+default = "none"
+error = "unknown --iac '${value}' (choose: opentofu)"
+conflicts = ["--lang", "--no-ai", "--framework", "--addons", "--deploy", "--ddd", "--module"]
+conflicts_error = "--iac ${iac} is a project type of its own and can't be combined with ${given} (an infrastructure repo has no language stack, framework, add-ons, deploy target or DDD docs)"
+sets = { lang = "none", framework = "none", deploy = "none", ddd = "false" }
+
+[option.framework]
+values = ["none", "django", "flask", "encore", "rails"]
+defaults = [{ when = { lang = "ruby" }, value = "rails" }]   # Ruby is supported through Rails
+default = "none"
+error = "unknown --framework '${value}' (none, django, flask, encore, rails)"
+manifest = "stacks/*/frameworks/${value}"
+
+[option.addons]
+values = ["django", "celery", "ai", "postgres"]
+error = "unknown add-on '${value}' (django, celery, ai, postgres)"
+manifest = "stacks/python/addons/${value}"
+
+[option.profile]
+values = ["prototype", "service", "product"]
+default = "service"
+error = "unknown --profile '${value}'"
+
+[option.ci]
+values = ["github", "gitlab", "buildkite", "none"]
+default = "github"
+error = "unknown --ci '${value}' (github, gitlab, buildkite, none)"
+
+[option.deploy]
+values = ["none", "k8s"]
+default = "none"
+error = "unknown --deploy '${value}' (none, k8s)"
+
+[option.agents]
+values = ["claude", "codex", "cursor", "copilot", "gemini"]
+default = "all"
+error = "unknown agent '${value}' (choose: claude codex cursor copilot gemini, all)"
+
+[option.ai_attribution]
+values = ["none", "allowed"]
+default = "none"
+error = "unknown --ai-attribution '${value}' (none, allowed)"
+
+[option.python]
+pattern = '^3\.[0-9]+$'
+default = "3.14"
+error = "--python must look like 3.14"
+
+[option.line_length]
+pattern = '^[0-9]+$'
+error = "--line-length must be a number"
+
+[option.name]
+pattern = '^[a-z0-9][a-z0-9._-]*$'
+error = "project name '${value}' must be lowercase letters, digits, . _ -"
+
+[option.module]
+default = "example.com/${name}"
+
+[[rule]]   # ci is the raw value here ("" = the default, github)
+phase = "project"
+when = { ci_not = ["", "github", "none"] }
+error = "--iac ${iac} supports --ci github or none for now (GitLab and Buildkite pipelines are planned)"
+
+[[rule]]
+phase = "framework"
+when = { lang = "ruby", framework = "none" }
+error = "--lang ruby needs --framework rails (Ruby is supported through Rails)"
+
+[[rule]]
+phase = "choices"
+when = { deploy_not = "none", lang = "none" }
+error = "--deploy ${deploy} needs a language stack (there is no app image to deploy)"
+
+# ---- interactive mode -------------------------------------------------------------------------------
+# Asked in this order when there is no target directory (on a terminal) or with --interactive.
+
+[[prompt]]
+var = "target"
+text = "Directory to create the project in"
+default = "./my-service"
+
+[[prompt]]
+var = "lang"
+text = "Language, or opentofu for an infrastructure repo"
+default = "python"
+choices = ["python", "typescript", "go", "rust", "ruby", "none", "opentofu"]
+redirect = { opentofu = "iac" }
+
+[[prompt]]
+var = "framework"
+when = { lang = "python" }
+text = "Framework"
+default = "none"
+choices = ["none", "django", "flask"]
+
+[[prompt]]
+var = "addons"
+when = { lang = "python" }
+text = "Python add-ons (comma list, or 'none')"
+default = "none"
+none_is_empty = true
+
+[[prompt]]
+var = "framework"
+when = { lang = "typescript" }
+text = "Framework"
+default = "none"
+choices = ["none", "encore"]
+
+[[prompt]]
+var = "addons"
+when = { lang_not = "python", iac = "" }
+text = "Add-ons: postgres, or 'none'"
+default = "none"
+none_is_empty = true
+
+[[prompt]]
+var = "profile"
+text = "Profile"
+default = "service"
+choices = ["prototype", "service", "product"]
+
+[[prompt]]
+var = "ci"
+when = { iac = "" }
+text = "CI system"
+default = "github"
+choices = ["github", "gitlab", "buildkite", "none"]
+
+[[prompt]]
+var = "ci"
+when = { iac_not = "" }
+text = "CI system"
+default = "github"
+choices = ["github", "none"]
+
+[[prompt]]
+var = "deploy"
+when = { lang_not = "none", iac = "" }
+text = "Deploy target"
+default = "none"
+choices = ["none", "k8s"]
+
+[[prompt]]
+var = "name"
+text = "Project name"
+default = "${target_base}"
+
+[[prompt]]
+var = "module"
+when = { lang = "go" }
+text = "Go module path"
+default = "example.com/${name}"
+
+# ---- layers -----------------------------------------------------------------------------------------
+# Copied in this order. The first copy of a path wins, so the most specific layer comes first: a
+# framework's check.sh or Dockerfile beats the stack's, and a stack's beats the common one.
+
+[[layer]]   # a framework's files for one add-on (flask + postgres)
+path = "stacks/${lang}/frameworks/${framework}/with-${addon}"
+each = "addons"
+when = { framework_not = "none" }
+optional = true
+
+[[layer]]
+path = "stacks/${lang}/frameworks/${framework}"
+when = { framework_not = "none" }
+
+[[layer]]   # what Django and Flask share: WSGI config, gunicorn, requirements export
+path = "stacks/python/frameworks/_wsgi"
+when = { framework_not = "none", lang = "python" }
+
+[[layer]]
+path = "stacks/${lang}"
+when = { lang_not = "none" }
+
+[[layer]]   # an infrastructure repo's files (--iac)
+path = "stacks/iac-${iac}"
+when = { iac_not = "none" }
+
+[[layer]]
+path = "stacks/python/addons/${addon}"
+each = "addons"
+
+[[layer]]
+path = "starter/common"
+
+[[layer]]
+path = "starter/ddd"
+when = { ddd = true }
+
+[[layer]]
+path = "starter/runtime"
+when = { lang_not = "none" }
+
+[[layer]]
+path = "starter/deploy-k8s"
+when = { deploy = "k8s" }
+
+[[layer]]
+path = "starter/deploy-k8s-postgres"
+when = { deploy = "k8s", addons_has = "postgres" }
+
+[[layer]]
+path = "starter/deploy-k8s-${framework}"
+when = { deploy = "k8s", framework = ["django", "encore", "rails"] }
+
+[[layer]]   # hook config for each agent (Claude's is in starter/common)
+path = "starter/agents/${agent}"
+each = "agents"
+
+[[layer]]   # a framework can override the language's pipeline
+path = "ci/${ci}/${lang}-${framework}"
+when = { ci_not = "none", framework_not = "none" }
+optional = true
+
+[[layer]]
+path = "ci/${ci}/${lang}"
+when = { ci_not = "none", iac = "none" }
+
+[[layer]]   # an infrastructure repo's pipeline replaces the language's
+path = "ci/${ci}/iac-${iac}"
+when = { ci_not = "none", iac_not = "none" }
+
+[[layer]]   # Dependabot is GitHub-only; everywhere else, Renovate
+path = "ci/renovate"
+when = { ci = ["gitlab", "buildkite"] }
+
+[[layer]]
+path = "templates"
+
+# The prototype profile has no architecture tests.
+[[exclude]]
+paths = ["**/tests/architecture/**", "**/internal/architecture/**", "**/crates/architecture/**"]
+when = { profile = "prototype" }
+
+# ---- values for ${name} references ------------------------------------------------------------------
+# A stack's manifest overrides these in its [values] table.
+
+[[value]]
+name = "ai_attribution_text"
+when = { ai_attribution = "none" }
+value = "No AI co-author or attribution trailers on commits or PRs."
+
+[[value]]
+name = "ai_attribution_text"
+value = "AI co-author trailers on commits are fine; keep your tool's default."
+
+[[value]]
+name = "public_api"
+value = "its public API"
+
+[[value]]
+name = "arch_tests_dir"
+value = "your architecture tests"
+
+[[value]]   # the Stop hook's architecture-test command (.claude/arch-tests.cmd); empty: none
+name = "arch_cmd"
+value = ""
+
+# ---- placeholders that appear in many layers --------------------------------------------------------
+
+[[transform]]
+files = ["scripts/container.sh", "scripts/k8s.sh", "scripts/encore-infra.sh", "compose.yml", "deploy/**/*.yaml", "deploy/**/*.json", "docs/runbooks/**/*.md"]
+replace = "__K8S_NAME__"
+with = "${k8s_name}"
+
+[[transform]]
+files = [".gitlab-ci.yml", ".buildkite/pipeline.yml", ".buildkite/compose.ci.yml"]
+replace = "__PYTHON_VERSION__"
+with = "${python}"
+
+# ---- generated files --------------------------------------------------------------------------------
+
+[[generate]]   # the Stop hook runs this; Python's hook finds its tests itself
+path = ".claude/arch-tests.cmd"
+content = "${arch_cmd}\n"
+when = { profile_not = "prototype", arch_cmd_not = "" }
+
+# ---- next steps, printed after scaffolding ----------------------------------------------------------
+
+[[next]]
+text = "Fill in AGENTS.md (facts only): what this is, commands, invariants. Write ADR 0002 (stack)."
+
+[[next]]
+when = { lang = "python", framework = "none" }
+text = "uv lock && scripts/install-tools.sh && scripts/check.sh   (commit uv.lock)"
+
+[[next]]
+when = { lang = "python", framework = "none", addons_has = "celery" }
+text = "celery: uv add celery redis   (config: components/shared_platform/celery_config.py)"
+
+[[next]]
+when = { lang = "python", framework_not = "none" }
+text = "uv lock && scripts/requirements.sh && scripts/install-tools.sh && scripts/check.sh   (commit uv.lock and requirements/)"
+
+[[next]]
+when = { lang = "python", framework = "django" }
+text = "Run it: docker compose up -d --wait && uv run python manage.py migrate && uv run python -m config.main   (worker: uv run python -m config.main worker)"
+
+[[next]]
+when = { lang = "python", framework = "flask" }
+text = "Run it: uv run python -m config.main   (http://localhost:8080/healthz)"
+
+[[next]]
+when = { lang = "none" }
+text = "scripts/install-tools.sh, then add your stack's steps to scripts/check.sh"
+
+[[next]]
+when = { lang_not = ["none"], framework_not = "encore" }
+text = "Container: scripts/container.sh build, then docker run --rm -p 8080:8080 ${k8s_name}:dev (contract: docs/runbooks/runtime.md)"
+
+[[next]]
+when = { lang = "python", python_not = "3.14" }
+text = "Pin the Dockerfile's base image: docker buildx imagetools inspect python:${python}-slim-bookworm, then add @sha256:<digest> to both FROM lines"
+
+[[next]]
+when = { deploy = "k8s" }
+text = "Kubernetes: scripts/install-tools.sh kubectl k3d && scripts/k8s.sh up && scripts/k8s.sh deploy && scripts/k8s.sh forward (docs/runbooks/kubernetes.md)"
+
+[[next]]
+when = { lang = "python", line_length_not = "" }
+text = "You changed the line length: reformat once with 'uv run ruff format .' before the first check."
+
+[[next]]
+when = { ci = "github" }
+text = "On GitHub: turn on secret scanning + push protection and Dependabot alerts; protect main (require the Check job)."
+
+[[next]]
+when = { ci = "gitlab" }
+text = "On GitLab: protect main, require the pipeline to pass, and enable the Renovate bot (renovate.json)."
+
+[[next]]
+when = { ci = "buildkite" }
+text = "On Buildkite: create the pipeline (reads .buildkite/pipeline.yml); protect main in your git host; enable Renovate."
+
+[[next]]
+when = { ci = "none" }
+text = "No CI config written: run scripts/check.sh in your pipeline, and protect main."

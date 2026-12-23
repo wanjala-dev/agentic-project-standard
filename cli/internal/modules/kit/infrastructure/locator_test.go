@@ -149,3 +149,16 @@ func TestLocateRealKit(t *testing.T) {
 		t.Errorf("real kit version %q, VERSION file %q (%v)", k.Version, want, err)
 	}
 }
+
+func TestOverride(t *testing.T) {
+	if _, ok, err := (Locator{Getenv: func(string) string { return "" }}).Override(""); ok || err != nil {
+		t.Errorf("nothing asked for: ok %v err %v", ok, err)
+	}
+	if _, ok, err := (Locator{}).Override(t.TempDir()); ok || err == nil {
+		t.Errorf("--kit that isn't a kit: ok %v err %v", ok, err)
+	}
+	missing := filepath.Join(t.TempDir(), "nope")
+	if _, ok, err := (Locator{Getenv: func(string) string { return missing }}).Override(""); ok || err == nil {
+		t.Errorf("$APS_KIT_DIR that isn't a kit: ok %v err %v", ok, err)
+	}
+}

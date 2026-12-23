@@ -1,0 +1,5 @@
+# What the Python frameworks share: WSGI config, gunicorn and the requirements export.
+schema = 1
+description = "Shared by Django and Flask: gunicorn, logging, requirements export"
+tree = "files"
+executable = ["scripts/*.sh"]
