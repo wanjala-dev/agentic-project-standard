@@ -12,3 +12,8 @@ files = [{ src = "RULES.md", dest = ".claude/rules/encore.md" }]
 [[requires]]
 when = { lang_not = ["", "typescript"] }
 error = "--framework encore needs --lang typescript"
+
+[[transform]]   # the API contract's title, and the test that checks it
+files = ["services/api/openapi.json", "services/api/app.test.ts"]
+replace = "__PROJECT_NAME__"
+with = "${name}"

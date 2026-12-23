@@ -28,6 +28,14 @@ Layout: `app/modules/<module>/` (bounded contexts, laid out per architecture.md 
    them again with constraints (`add_check_constraint`, `null: false`, foreign keys, unique indexes).
 4. **Controllers are adapters:** parse params, call the module's use case, map the result with a mapper
    (`mappers/`). No queries, no business rules. Use `params.expect` / `require.permit` for input.
+   **The API contract is `config/openapi.json`** (OpenAPI 3), and it changes first, in the same change as
+   the code. committee checks every request against it before a controller runs (an unlisted path is a
+   404, a body it doesn't allow a 400) and, in the test environment, every response, raising on a
+   mismatch (`config/initializers/openapi.rb`). `test/integration/api_docs_test.rb` fails on a route the
+   contract doesn't list or an operation with no route. The app serves it at `/api/schema` and Swagger UI
+   at `/api/docs` (`ApiDocsController`), with Swagger UI's files fetched pinned and verified by
+   `scripts/swagger_ui.rb` into `vendor/swagger-ui/` (gitignored; `scripts/check.sh install` and the image
+   build fetch it). No CDN.
 5. **Migrations are reviewed like code:** reversible (`change`, or `up` + `down`), never edited once
    they have run anywhere shared, and safe under load (add indexes `algorithm: :concurrently` with
    `disable_ddl_transaction!`; add a column, backfill, then constrain). `db/schema.rb` is committed and

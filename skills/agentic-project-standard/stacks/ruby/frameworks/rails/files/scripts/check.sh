@@ -4,7 +4,7 @@
 . "$(dirname "$0")/_check_lib.sh"
 export BUNDLE_FROZEN=true   # install exactly Gemfile.lock; fail if the Gemfile changed without it
 
-step_install()  { bundle install --quiet; }
+step_install()  { bundle install --quiet && ruby scripts/swagger_ui.rb; }   # + Swagger UI's files, verified
 step_format()   { bundle exec rubocop --format quiet --only Layout; }
 step_lint()     { bundle exec rubocop --format quiet; }   # includes RuboCop's Security cops
 # Every file defines the constant its path names: production eager-loads, and a misnamed file fails there.

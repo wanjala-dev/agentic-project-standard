@@ -65,6 +65,38 @@ image_contract() { # image_contract <image> [extra docker run args, e.g. --netwo
   docker run --rm --read-only --tmpfs /tmp --cap-drop ALL "$@" "$img" migrate >/dev/null 2>&1 && ok "'migrate' runs and exits 0" || bad "migrate command"
   case "$(docker image inspect -f '{{.Config.User}}' "$img")" in ''|0|0:*|root|root:*) bad "image runs as root" ;; [0-9]*) ok "image runs as a numeric non-root user" ;; *) bad "image user is not numeric" ;; esac
 }
+# api_docs <base url>: Swagger UI at /api/docs/ with its JavaScript served by the app (the page names no other
+# origin), for the OpenAPI contract at /api/schema, titled after the project ("demo").
+api_docs() {
+  local base="$1" docs asset
+  docs=$(curl -s "$base/api/docs/")
+  asset=$(grep -oE '/api/docs/swagger-ui-bundle\.js' <<<"$docs" | head -1)
+  if [ -n "$asset" ] && ! grep -qE 'https?://' <<<"$docs" && [ "$(curl -s -o /dev/null -w '%{http_code}' "$base$asset")" = 200 ] \
+     && [ "$(curl -s "$base/api/schema" | jq -r '.openapi[0:2] + " " + .info.title')" = "3. demo API" ]; then
+    ok "the image serves Swagger UI at /api/docs/ with its own assets (no CDN), for the OpenAPI 3 contract at /api/schema"
+  else bad "swagger UI in the image (asset: ${asset:-none})"; fi
+}
+# image_api_docs <image> [docker run args]: start the image as the cluster runs it, then api_docs.
+image_api_docs() {
+  local img="$1" name="selftest-docs-$$" port=$((20000 + RANDOM % 20000)); shift
+  docker image inspect "$img" >/dev/null 2>&1 || { skip "swagger UI in the image (the gate didn't build $img)"; return; }
+  docker run -d --name "$name" --read-only --tmpfs /tmp --cap-drop ALL -p "127.0.0.1:$port:8080" "$@" "$img" >/dev/null \
+    && cleanups=("docker rm -f $name" ${cleanups[@]+"${cleanups[@]}"})
+  for _ in $(seq 1 50); do curl -fsS "localhost:$port/healthz" >/dev/null 2>&1 && break; sleep 0.2; done
+  api_docs "http://localhost:$port"
+  docker rm -f "$name" >/dev/null
+}
+# plant_edit <description> <file> <perl substitution> <check command...>: edit a committed file, expect the check
+# to FAIL (with $expect in its output, when set), restore it. For mistakes in existing code.
+plant_edit() {
+  local desc="$1" file="$2" edit="$3"; shift 3
+  perl -0pi -e "$edit" "$file"
+  if git diff --quiet -- "$file"; then bad "$desc (the edit didn't apply)"
+  elif quiet "$@"; then bad "$desc (not caught)"
+  elif [ -n "${expect:-}" ] && ! grep -q "$expect" "$tmp/last.log"; then bad "$desc (failed without \"$expect\")"; show_log
+  else ok "$desc"; fi
+  git checkout -q -- "$file"
+}
 gate_clean() { # run the full gate on a clean scaffold
   if CHECK_KEEP_GOING=1 quiet scripts/check.sh; then ok "scripts/check.sh passes on a clean scaffold ($(grep -o 'CHECK PASSED.*' "$tmp/last.log"))"
   else bad "scripts/check.sh on a clean scaffold"; show_log; fi
@@ -531,6 +563,11 @@ section_flask() {
   commit_all
   gate_clean
   image_contract demo:dev
+  image_api_docs demo:dev
+  expect="mimetype not found" plant_edit "a response that doesn't match the API contract fails the tests" config/app.py \
+    's/Response\("ok\\n", mimetype="text\/plain"\)/Response(\x27{"ok": true}\x27, mimetype="application\/json")/' scripts/check.sh test
+  expect="INTEGRITY MISMATCH" plant_edit "a swagger-ui-dist download that doesn't match the pinned integrity is refused" scripts/swagger_ui.py \
+    's/^INTEGRITY = "sha512-./INTEGRITY = "sha512-A/m' scripts/check.sh install
   cd "$here" || return
 }
 
@@ -570,6 +607,9 @@ section_encore() {
   list=$(curl -s "localhost:$port/api/notes")
   [ "$h $r $n" = "200 200 404" ] && ok "self-hosted image: /healthz and /readyz through the gateway, unknown paths 404 (read-only root, no capabilities)" || bad "self-hosted health: $h $r $n"
   [ "$post" = 201 ] && grep -q '"hello"' <<<"$list" && ok "self-hosted image reads and writes Postgres through the infra config" || bad "self-hosted notes: POST $post, list $list"
+  api_docs "http://localhost:$port"
+  [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{"text":"x"}' "localhost:$port/api/notes")" = 400 ] \
+    && ok "the image refuses a request body the API contract doesn't allow (400)" || bad "contract request validation in the image"
   took=$(date +%s); docker stop -t 30 "$c" >/dev/null; took=$(($(date +%s) - took)); code=$(docker inspect -f '{{.State.ExitCode}}' "$c")
   [ "$code" = 0 ] && [ "$took" -lt 15 ] && ok "SIGTERM drains and exits 0 (${took}s)" || bad "SIGTERM: exit $code after ${took}s"
   case "$(docker image inspect -f '{{.Config.User}}' demo:dev)" in ''|0|0:*|root|root:*) bad "image runs as root" ;; [0-9]*) ok "image runs as a numeric non-root user" ;; *) bad "image user not numeric" ;; esac
@@ -578,6 +618,8 @@ section_encore() {
   plant "a service imports another service's files" services/billing/x.ts "import { app } from '../api/app.ts'; export const a = app;" scripts/check.sh arch
   rmdir services/billing 2>/dev/null
   plant "domain imports a framework"          services/api/src/modules/notes/domain/model/x.ts "import express from 'express'; export const e = express;" scripts/check.sh arch
+  expect="must NOT have additional properties" plant_edit "a response that doesn't match the API contract fails the tests" services/api/src/modules/notes/api/routes.ts \
+    's/json\(result\.note\)/json({ ...result.note, created: true })/' scripts/check.sh test
   cp deploy/encore/local.json "$tmp/local.json.bak"
   jq '.cors.allow_origins_without_credentials = ["*"]' "$tmp/local.json.bak" > deploy/encore/local.json
   if quiet scripts/encore-infra.sh --check; then bad "CORS \"*\" (not caught)"; else grep -q 'allows any origin' "$tmp/last.log" && ok "a \"*\" CORS policy is refused" || { bad "CORS \"*\" message"; show_log; }; fi
@@ -616,6 +658,11 @@ section_ruby() {
   local env_args=(--network "$svc_net" -e "DATABASE_URL=postgresql://app:local-only@$pre-pg:5432/app" -e ALLOWED_HOSTS=localhost
     -e "SECRET_KEY_BASE=selftest-$(od -An -N48 -tx1 /dev/urandom | tr -d ' \n')")
   image_contract demo:dev "${env_args[@]}"
+  image_api_docs demo:dev "${env_args[@]}"
+  expect="Committee::InvalidResponse" plant_edit "a response that doesn't match the API contract fails the tests" app/modules/notes/mappers/note_json.rb \
+    's/createdAt:/created_at:/' scripts/check.sh test
+  expect="INTEGRITY MISMATCH" plant_edit "a swagger-ui-dist download that doesn't match the pinned integrity is refused" scripts/swagger_ui.rb \
+    's/INTEGRITY = "sha512-./INTEGRITY = "sha512-A/' scripts/check.sh install
 
   plant "domain names Active Record"            app/modules/notes/domain/model/bad.rb $'module Notes\n  module Domain\n    module Model\n      class Bad < ActiveRecord::Base\n      end\n    end\n  end\nend' scripts/check.sh arch
   plant "application names its own infrastructure" app/modules/notes/application/use_cases/leak.rb $'module Notes\n  module Application\n    module UseCases\n      class Leak\n        def x = Infrastructure::Repositories::NoteRecord\n      end\n    end\n  end\nend' scripts/check.sh arch

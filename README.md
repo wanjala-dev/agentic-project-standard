@@ -26,6 +26,10 @@ Run one command, answer a few questions, and get a repo where the rules are **en
   (TypeScript), self-hosted only: no Encore Cloud, telemetry off, images you build and scan yourself.
   `--framework rails` (or `--lang ruby`) gives a Rails API laid out by bounded context, with
   architecture tests that resolve Ruby constants the way Ruby does.
+- **An API contract out of the box:** every web framework serves an OpenAPI 3 document at `/api/schema`
+  and Swagger UI at `/api/docs/`, with Swagger UI's files served by the app (no CDN). Django generates
+  the document from its views; Flask, Rails and Encore commit it (`openapi.json`), refuse requests that
+  don't match it, and fail their tests on any response that doesn't.
 - **A container from day one:** each stack ships a small health server (`/healthz`, `/readyz`, SIGTERM
   drain, a `migrate` command) and a multi-stage Dockerfile: base images pinned by digest, non-root, no
   package manager at runtime. The gate builds and scans the image.

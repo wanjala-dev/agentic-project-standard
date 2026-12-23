@@ -85,6 +85,8 @@ Used only by `.github/workflows/release.yml`, on a version tag. Pinned there by 
 | WhiteNoise | Serves static files from gunicorn | MIT |
 | django-cors-headers, django-storages | CORS, S3 file storage | MIT / BSD-3-Clause |
 | Flask, Werkzeug | Web framework | BSD-3-Clause |
+| [openapi-core](https://github.com/python-openapi/openapi-core) | Flask: checks requests (and, in tests, responses) against `config/openapi.json` | BSD-3-Clause (its validators: openapi-schema-validator BSD-3-Clause, openapi-spec-validator and jsonschema-path Apache-2.0, jsonschema MIT, pydantic MIT) |
+| [swagger-ui-dist](https://github.com/swagger-api/swagger-ui) | Flask and Rails: Swagger UI's files, fetched by `scripts/swagger_ui.{py,rb}` at a pinned version, checked against the npm registry's SHA-512 integrity, served by the app | Apache-2.0 (its LICENSE and NOTICE ship with the files) |
 | gunicorn | WSGI server | MIT |
 | Celery, kombu, redis-py | Background tasks, broker client | BSD-3-Clause / MIT |
 | psycopg | Postgres driver | LGPL-3.0 (used unmodified as a library: no conditions on your code) |
@@ -109,6 +111,22 @@ providers (OpenAI, Anthropic, …) are not installed: you choose one, add its pa
 **drf-spectacular, not drf-yasg.** drf-yasg generates Swagger/OpenAPI 2.0 only, and its own README
 points to drf-spectacular for OpenAPI 3.0.
 
+**The API contract: committed, enforced, served (Flask, Rails, Encore).** Each starter commits an OpenAPI
+3 document (`openapi.json`) and treats it as the contract: requests that don't match it are refused before
+a route runs, the tests check every response against it, and the app serves it at `/api/schema` with
+Swagger UI at `/api/docs/`. Contract first rather than generated (as Django's drf-spectacular does) because
+these frameworks have no generator that is current, free of a CDN and fits the kit: flask-smorest builds
+the document from marshmallow schemas and loads Swagger UI from a CDN URL you configure; the Python
+`swagger-ui-bundle` package ships Swagger UI 4.15.5 (2022); rswag-ui bundles its own copy (5.20.6 in its
+3.0.0.pre) and rswag-specs needs RSpec, while the kit uses Minitest. The same approach in all three keeps
+one rule to learn. Swagger UI comes from the `swagger-ui-dist` package: from npm for Encore (the lockfile
+pins it, the update bot bumps it); for Flask and Rails a small script downloads the tarball at the version
+pinned in it, checks it against the registry's SHA-512 integrity, and keeps `package.json` so trivy sees
+the package in the image. `swagger-ui-dist` depends on `@scarf/scarf`, an install-analytics package
+(Apache-2.0); Encore's `package.json` turns it off (`"scarfSettings": {"enabled": false}`), and npm doesn't
+run its install script unless allowed. Bumping the Flask or Rails pin is by hand (the script says how):
+an update bot can change a version string but not the hash that must come with it.
+
 ## Frameworks (Ruby)
 | Tool | Used for | License |
 |---|---|---|
@@ -117,6 +135,7 @@ points to drf-spectacular for OpenAPI 3.0.
 | Puma | HTTP server | BSD-3-Clause |
 | pg | Postgres driver | BSD-2-Clause |
 | bootsnap | Boot cache | MIT |
+| [committee](https://github.com/interagent/committee) (with openapi_parser, json_schema) | Checks requests (and, in tests, responses) against `config/openapi.json` | MIT |
 | RuboCop, rubocop-rails, rubocop-minitest, rubocop-performance | Lint and format | MIT |
 | Minitest, SimpleCov | Tests and coverage | MIT |
 | Prism | Ruby's parser, used by the architecture tests | MIT |
@@ -131,6 +150,8 @@ checks Gemfile.lock for known-vulnerable gems.
 |---|---|---|
 | [Encore](https://github.com/encoredev/encore) CLI and `@encore.dev/sdk` | Infrastructure from code, local runs, tests, image builds | MPL-2.0 (file-level copyleft: applies to Encore's own files if you modify them, not to your code) |
 | Express, helmet | Web framework, security headers | MIT |
+| [express-openapi-validator](https://github.com/cdimascio/express-openapi-validator) | Checks requests (and, in tests, responses) against `services/api/openapi.json` | MIT |
+| [swagger-ui-dist](https://github.com/swagger-api/swagger-ui) | Swagger UI's files, served by the app (installed beside the bundle, not bundled) | Apache-2.0 |
 | [golang-migrate](https://github.com/golang-migrate/migrate) | Applies Encore's SQL migrations when self-hosted (built from source with only the Postgres driver) | MIT |
 | distroless Node 26 (`gcr.io/distroless/nodejs26-debian13`) | Runtime base image for Encore services | Apache-2.0 |
 

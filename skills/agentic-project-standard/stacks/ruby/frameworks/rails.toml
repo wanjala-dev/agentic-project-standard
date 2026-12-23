@@ -14,3 +14,8 @@ error = "--framework rails needs --lang ruby"
 files = ["config/application.rb"]
 replace = "__RUBY_APP__"
 with = "${ruby_app}"
+
+[[transform]]   # the API contract's title, and the test that checks it
+files = ["config/openapi.json", "test/integration/api_docs_test.rb"]
+replace = "__PROJECT_NAME__"
+with = "${name}"

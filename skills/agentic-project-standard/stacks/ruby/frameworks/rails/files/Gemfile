@@ -3,6 +3,7 @@
 source "https://rubygems.org"
 
 gem "bootsnap", "~> 1.27", require: false
+gem "committee", "~> 5.7" # requests checked against config/openapi.json; responses too, in tests
 gem "pg", "~> 1.7"
 gem "puma", "~> 8.2"
 # Only the parts of Rails the app loads (config/application.rb), not the `rails` meta-gem: no Action Text,

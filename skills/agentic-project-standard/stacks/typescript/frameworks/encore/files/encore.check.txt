@@ -2,3 +2,5 @@
 curl /healthz
 curl /readyz
 curl /api/notes
+curl /api/schema
+curl /api/docs/
