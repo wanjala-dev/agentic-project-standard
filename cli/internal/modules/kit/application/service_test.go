@@ -150,3 +150,35 @@ func TestScaffoldWithTheEngine(t *testing.T) {
 		t.Error("the engine path ran scaffold.sh")
 	}
 }
+
+type fakeDoctor struct {
+	kitDir, workDir string
+	args            []string
+}
+
+func (f *fakeDoctor) Run(_ context.Context, kitDir, workDir string, args []string) int {
+	f.kitDir, f.workDir, f.args = kitDir, workDir, args
+	return 1
+}
+
+func TestDoctorWithTheEngine(t *testing.T) {
+	c := DoctorCommand{Engine: true, WorkDir: "/w", Target: "repo", JSON: true}
+	r := &fakeRunner{}
+	if _, err := NewService(&fakeLocator{kit: testKit}, r).Doctor(t.Context(), c); !errors.Is(err, ErrNoEngine) {
+		t.Errorf("no doctor wired: %v", err)
+	}
+	d := &fakeDoctor{}
+	code, err := NewService(&fakeLocator{}, r).WithDoctor(d, fakeOverride{}).Doctor(t.Context(), c)
+	if err != nil || code != 1 || d.kitDir != "" || d.workDir != "/w" || !reflect.DeepEqual(d.args, []string{"--json", "repo"}) {
+		t.Errorf("embedded kit: %d %v %+v", code, err, d)
+	}
+	if _, err := NewService(&fakeLocator{}, r).WithDoctor(d, fakeOverride{kit: testKit, ok: true}).Doctor(t.Context(), c); err != nil || d.kitDir != testKit.Dir {
+		t.Errorf("kit override: %v %q", err, d.kitDir)
+	}
+	if _, err := NewService(&fakeLocator{}, r).WithDoctor(d, fakeOverride{err: ErrNotFound}).Doctor(t.Context(), c); !errors.Is(err, ErrNotFound) {
+		t.Errorf("bad override: %v", err)
+	}
+	if r.got.Script != "" {
+		t.Error("the engine path ran doctor.sh")
+	}
+}

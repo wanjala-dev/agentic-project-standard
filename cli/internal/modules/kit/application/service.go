@@ -38,6 +38,12 @@ type Engine interface {
 	Scaffold(ctx context.Context, kitDir, workDir string, args []string) int
 }
 
+// DoctorEngine is the Go doctor (the doctor module), run with doctor.sh's command line. kitDir "" means
+// the kit embedded in the binary.
+type DoctorEngine interface {
+	Run(ctx context.Context, kitDir, workDir string, args []string) int
+}
+
 // OverrideLocator finds a kit only when one was asked for (--kit or $APS_KIT_DIR); ok is false when
 // neither is set, so the engine uses its embedded kit instead of looking beside the binary.
 type OverrideLocator interface {
@@ -66,6 +72,7 @@ type DoctorCommand struct {
 	WorkDir string
 	Target  string // repo to audit, "" for the working directory
 	JSON    bool
+	Engine  bool // run the Go doctor instead of doctor.sh (preview, until it replaces it)
 }
 
 // Service runs the kit's use cases.
@@ -73,6 +80,7 @@ type Service struct {
 	locator   Locator
 	runner    ScriptRunner
 	engine    Engine
+	doctor    DoctorEngine
 	overrides OverrideLocator
 }
 
@@ -82,6 +90,12 @@ func NewService(l Locator, r ScriptRunner) *Service { return &Service{locator: l
 // WithEngine adds the Go scaffolding engine, for ScaffoldCommand.Engine.
 func (s *Service) WithEngine(e Engine, o OverrideLocator) *Service {
 	s.engine, s.overrides = e, o
+	return s
+}
+
+// WithDoctor adds the Go doctor, for DoctorCommand.Engine.
+func (s *Service) WithDoctor(d DoctorEngine, o OverrideLocator) *Service {
+	s.doctor, s.overrides = d, o
 	return s
 }
 
@@ -130,16 +144,30 @@ func scaffoldArgs(c ScaffoldCommand) []string {
 
 // Doctor runs doctor.sh and returns its exit code (0 no failures, 1 failures, 2 usage).
 func (s *Service) Doctor(ctx context.Context, c DoctorCommand) (int, error) {
-	k, err := s.locator.Locate(c.KitDir)
-	if err != nil {
-		return 0, fmt.Errorf("locating the kit: %w", err)
-	}
 	var args []string
 	if c.JSON {
 		args = append(args, "--json")
 	}
 	if c.Target != "" {
 		args = append(args, c.Target)
+	}
+	if c.Engine {
+		if s.doctor == nil || s.overrides == nil {
+			return 0, ErrNoEngine
+		}
+		k, ok, err := s.overrides.Override(c.KitDir)
+		if err != nil {
+			return 0, fmt.Errorf("locating the kit: %w", err)
+		}
+		dir := ""
+		if ok {
+			dir = k.Dir
+		}
+		return s.doctor.Run(ctx, dir, c.WorkDir, args), nil
+	}
+	k, err := s.locator.Locate(c.KitDir)
+	if err != nil {
+		return 0, fmt.Errorf("locating the kit: %w", err)
 	}
 	return s.exec(ctx, k, "doctor.sh", c.WorkDir, args)
 }

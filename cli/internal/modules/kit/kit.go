@@ -22,7 +22,8 @@ type Config struct {
 	Getenv     func(string) string
 	Executable string // path of the running binary, to find a kit beside it
 	CLIVersion string
-	Engine     application.Engine // the Go scaffolding engine, for `aps new --engine go` (nil: not offered)
+	Engine     application.Engine       // the Go scaffolding engine, for `aps new --engine go` (nil: not offered)
+	Doctor     application.DoctorEngine // the Go doctor, for `aps doctor --engine go` (nil: not offered)
 }
 
 // Commands returns the module's commands: new, doctor and version.
@@ -31,6 +32,9 @@ func Commands(c Config) []*cobra.Command {
 	svc := application.NewService(loc, c.Runner)
 	if c.Engine != nil {
 		svc.WithEngine(c.Engine, loc)
+	}
+	if c.Doctor != nil {
+		svc.WithDoctor(c.Doctor, loc)
 	}
 	return []*cobra.Command{api.NewCmd(svc), api.DoctorCmd(svc), api.VersionCmd(svc, c.CLIVersion)}
 }

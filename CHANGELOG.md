@@ -4,6 +4,23 @@ Projects record the version they were scaffolded from in `.agentic-standard.json
 warns when a project is behind. To upgrade a project: read the entries since its version, re-run the
 scaffold (it never overwrites) and merge the files it lists as skipped, then update the version stamp.
 
+## 0.14.0
+- **doctor in Go** (step 3 of `docs/adr/0002-scaffolding-engine-in-go-with-manifests.md`): the same checks,
+  details, fixes, `--json` and exit codes as `doctor.sh`, comparing hook scripts with the kit embedded in
+  `aps`. Preview: `aps doctor --engine go`; `aps doctor` still runs doctor.sh until step 4.
+- **Parity with doctor.sh** in the `cli` self-test: 35 repositories (clean scaffolds of every stack, each
+  check's mistake planted, schema 1 and 2 stamps, repositories never scaffolded) audited as text, as
+  `--json` and from inside, byte for byte with the same exit code, plus usage errors.
+- **Fix (doctor.sh): four bugs the parity test found**, fixed in doctor.sh as in the Go doctor:
+  - an unscaffolded OpenTofu repo was detected only with a provider lock file in both the root and a
+    `live/<env>` root; either now suffices;
+  - the `:latest` check flagged commented-out lines (`# FROM x:latest`): its comment filter never matched;
+  - on macOS, a Dockerfile without named stages passed "pinned by digest" whatever its base images (an
+    empty alternative in `grep -vxE` is an error to BSD grep);
+  - `--help` printed a line of the script's code.
+- Lists in doctor's details are in byte order (hook scripts, actions, base images, the files with
+  `:latest`), the same on every machine and locale.
+
 ## 0.13.0
 - **The Go engine describes and scaffolds every stack** (step 2 of `docs/adr/0002-scaffolding-engine-in-go-with-manifests.md`).
   Manifests now cover TypeScript and Encore, Go, Rust, Ruby and Rails, `--iac opentofu`, the Encore and Rails

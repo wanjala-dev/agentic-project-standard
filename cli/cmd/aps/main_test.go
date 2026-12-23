@@ -153,3 +153,16 @@ func TestNewWithTheEngine(t *testing.T) {
 		t.Errorf("--engine go --lang go: exit %d %q", code, errOut.String())
 	}
 }
+
+// TestDoctorWithTheEngine runs the Go doctor end to end with the embedded kit.
+func TestDoctorWithTheEngine(t *testing.T) {
+	dir := t.TempDir()
+	var out, errOut bytes.Buffer
+	e := env{stdin: strings.NewReader(""), stdout: &out, stderr: &errOut, getenv: func(string) string { return "" }}
+	if code := run(t.Context(), []string{"-C", dir, "doctor", "--engine", "go", "--json"}, e); code != 1 || !strings.Contains(out.String(), `"scaffolded": false`) {
+		t.Errorf("aps doctor --engine go: exit %d\n%s%s", code, out.String(), errOut.String())
+	}
+	if code := run(t.Context(), []string{"doctor", "--engine", "bash"}, e); code != 2 {
+		t.Errorf("--engine bash: exit %d", code)
+	}
+}

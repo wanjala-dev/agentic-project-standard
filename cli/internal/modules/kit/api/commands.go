@@ -147,7 +147,11 @@ func DoctorCmd(svc *application.Service) *cobra.Command {
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			kitDir, workDir := globals(cmd)
-			c := application.DoctorCommand{KitDir: kitDir, WorkDir: workDir, JSON: asJSON}
+			engine, _ := cmd.Flags().GetString(flagEngine)
+			if engine != "script" && engine != "go" {
+				return sharedkernel.Usage(fmt.Errorf("--%s must be script or go, not %q", flagEngine, engine))
+			}
+			c := application.DoctorCommand{KitDir: kitDir, WorkDir: workDir, JSON: asJSON, Engine: engine == "go"}
 			if len(args) == 1 {
 				c.Target = args[0]
 			}
@@ -156,6 +160,9 @@ func DoctorCmd(svc *application.Service) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "machine-readable report on stdout")
+	// Preview of the Go doctor; hidden until it replaces doctor.sh (docs/adr/0002).
+	cmd.Flags().String(flagEngine, "script", "audit with doctor.sh (script) or the Go doctor (go)")
+	_ = cmd.Flags().MarkHidden(flagEngine) // only fails for an unknown flag
 	return cmd
 }
 
