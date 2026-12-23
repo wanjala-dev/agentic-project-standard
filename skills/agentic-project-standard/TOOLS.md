@@ -56,6 +56,16 @@ Docker Engine itself. Check your company's policy if you already have Docker Des
 Trivy runs as the pinned, checksum-verified CLI (`install-tools.sh`), not as a third-party CI action,
 for the same reason every other tool does: a pinned binary can't change under you.
 
+## The aps command-line tool (`cli/`)
+Compiled into the `aps` binary; pinned in `cli/go.mod` and `cli/go.sum`. Lint and vulnerability checks
+use golangci-lint and govulncheck at the versions above.
+
+| Module | Used for | License |
+|---|---|---|
+| [cobra](https://github.com/spf13/cobra) v1.10.2 | Commands, flags, help and shell completion (the library `gh` and `kubectl` use) | Apache-2.0 |
+| [pflag](https://github.com/spf13/pflag) v1.0.9 | POSIX/GNU-style flags (cobra dependency) | BSD-3-Clause |
+| [mousetrap](https://github.com/inconshreveable/mousetrap) v1.1.0 | Windows-only: detects a double-clicked binary (cobra dependency) | Apache-2.0 |
+
 ## Frameworks (Python)
 | Tool | Used for | License |
 |---|---|---|

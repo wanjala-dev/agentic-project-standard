@@ -43,6 +43,7 @@ Run one command, answer a few questions, and get a repo where the rules are **en
 | `…/stacks/` | Tested starters for **python** (frameworks **django**, **flask**; add-ons **celery**, **postgres**), **typescript**, **go**, **rust** |
 | `…/starter/`, `templates/`, `ci/` | Stack-neutral files: hooks, scripts, `AGENTS.md`, rules, CI for each provider |
 | `scaffold.sh`, `doctor.sh` | Scaffold a project (never overwrites); check any repo against the standard |
+| `cli/` | `aps`, a command-line tool (Go) that wraps those scripts and a project's gate |
 | `selftest/run.sh` | Proves the gate passes when clean and that every planted problem is caught |
 
 ## Install
@@ -73,6 +74,23 @@ agentic-project-standard/doctor.sh ./existing-repo      # what would it take to 
 ```
 Then, in the new repo: `scripts/install-tools.sh && scripts/check.sh`. With `--deploy k8s`:
 `scripts/install-tools.sh kubectl k3d && scripts/k8s.sh up && scripts/k8s.sh deploy`.
+
+**Command-line tool (`aps`, preview).** One command for the scripts above, with `--help`, examples and
+shell completion. It runs the same bash scripts, so the output, files and exit codes are theirs.
+Build it from a checkout (Go 1.27+; no release binaries yet):
+```bash
+cd agentic-project-standard/cli && go build -o aps ./cmd/aps    # finds the kit from where the binary sits
+./aps new ./svc --lang go --profile product         # = scaffold.sh (every flag, plus --json, --dry-run)
+./aps doctor ./existing-repo --json                 # = doctor.sh; exit 0 ok, 1 failures, 2 usage
+cd svc && aps check                                 # the project's scripts/check.sh, from any subdirectory
+aps check format lint --keep-going --skip image     # named steps; CHECK_KEEP_GOING / CHECK_SKIP
+aps add module orders --domain                      # scripts/new-module.sh (--persistence for Django)
+aps version                                         # CLI version and the kit it would run
+source <(aps completion bash)                       # also zsh, fish, powershell
+```
+The kit is found from `--kit <dir>`, then `$APS_KIT_DIR`, then the directories above the binary.
+`aps check` and `aps add module` need only the project. Why it wraps the scripts rather than replacing
+them: [docs/adr/0001-aps-cli-wraps-the-kit-scripts.md](docs/adr/0001-aps-cli-wraps-the-kit-scripts.md).
 
 ## What makes it agentic
 
@@ -125,7 +143,7 @@ it is caught. Raw results: [`evals/results/`](evals/results/).
 
 ## Changing the standard
 
-Change it here, then run `selftest/run.sh [core|security|python|django|flask|encore|ruby|typescript|go|rust|deploy]` (each section
+Change it here, then run `selftest/run.sh [core|security|python|django|flask|encore|ruby|typescript|go|rust|cli|deploy]` (each section
 needs its toolchain; missing ones are skipped locally; `deploy` needs Docker and creates, then deletes, its
 own throwaway k3d cluster). CI runs every section with its toolchain, plus
 a zizmor audit of every workflow. Lessons from real projects land here, not only in the project.

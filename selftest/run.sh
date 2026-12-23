@@ -2,11 +2,13 @@
 # Self-test for the standard. Scaffolds throwaway projects and proves that each claim holds:
 # the gate passes on a clean scaffold, planted problems are caught, and the hooks block what they say.
 #
-#   selftest/run.sh [all|core|security|python|django|flask|encore|ruby|typescript|go|rust|deploy]    (default: all)
+#   selftest/run.sh [all|core|security|python|django|flask|encore|ruby|typescript|go|rust|cli|deploy]    (default: all)
 #
 # core     = scaffold options + agent hooks (needs git, jq)
 # security = pinned installer, secret scan, vulnerable-dependency scan, git commit hook (needs network)
 # django   = --framework django against real Postgres (pgvector) and Valkey containers (needs docker)
+# cli      = the aps command (cli/): lint, unit tests, and aps new/doctor/check/add module against the
+#            real scripts (needs go >= 1.21, jq and network)
 # deploy   = --deploy k8s on a throwaway k3d cluster: phased deploy, NetworkPolicy and Pod Security
 #            enforcement, a failing migration (needs docker and network; never touches other clusters)
 # Each language section needs its toolchain (uv / node+npm / go >= 1.21 / cargo) and network.
@@ -859,12 +861,122 @@ section_deploy() {
   unset KUBECONFIG K3D_CLUSTER
   cd "$here" || return
 }
+# ------------------------------------------------------------------------------------------
+section_cli() {
+  echo "== cli: the aps command (cli/)"
+  command -v go >/dev/null 2>&1 || { skip "cli (go toolchain not installed)"; return; }
+  command -v jq >/dev/null 2>&1 || { skip "cli (jq not installed)"; return; }
+  local gv; gv="$(go env GOVERSION 2>/dev/null | sed -E 's/^go1\.([0-9]+).*/\1/')"
+  if [ -z "$gv" ] || [ "$gv" -lt 21 ] 2>/dev/null; then
+    skip "cli ($(go env GOVERSION 2>/dev/null) can't fetch the pinned toolchain; needs Go >= 1.21)"; return
+  fi
+  local c="$here/cli" bin="$tmp/cli-bin/aps" p="$tmp/cli" tools="$tmp/cli-tools" kitv d
+  kitv="$(cat "$here/skills/agentic-project-standard/VERSION")"
+  cd "$c" || return
+  info "$(go version)"
+  # The same checks the Go stack's gate runs, with the tool versions pinned in install-tools.sh.
+  quiet go mod tidy -diff && ok "go.mod and go.sum are tidy" || { bad "go mod tidy -diff"; show_log; }
+  quiet go vet ./... && ok "go vet" || { bad "go vet"; show_log; }
+  local pin_lint pin_vuln
+  pin_lint=$(sed -n 's/^GOLANGCI=//p' "$here/skills/agentic-project-standard/starter/common/scripts/install-tools.sh")
+  pin_vuln=$(sed -n 's/^GOVULNCHECK=//p' "$here/skills/agentic-project-standard/starter/common/scripts/install-tools.sh")
+  if GOBIN="$tools" quiet go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$pin_lint" \
+     && GOBIN="$tools" quiet go install "golang.org/x/vuln/cmd/govulncheck@$pin_vuln"; then
+    quiet "$tools/golangci-lint" run ./... && ok "golangci-lint $pin_lint (the Go stack's config, gofumpt included)" || { bad "golangci-lint"; show_log; }
+    quiet "$tools/govulncheck" ./... && ok "govulncheck $pin_vuln: no reachable vulnerabilities" || { bad "govulncheck"; show_log; }
+  else bad "installing golangci-lint $pin_lint and govulncheck $pin_vuln"; show_log; fi
+  if quiet go test -race -count=1 -coverprofile="$tmp/cli-cover.out" -coverpkg=./internal/modules/... ./...; then
+    local total; total=$(go tool cover -func="$tmp/cli-cover.out" | awk '/^total:/ {gsub("%","",$3); print $3}')
+    awk -v t="$total" 'BEGIN { exit (t + 0 >= 80) ? 0 : 1 }' && ok "unit and architecture tests pass with -race; coverage of internal/modules ${total}% (floor 80%)" || bad "coverage ${total}% is below the 80% floor"
+  else bad "go test"; show_log; fi
+  quiet go build -o "$bin" ./cmd/aps && ok "builds the aps binary" || { bad "go build"; show_log; cd "$here" || return; return; }
+  cd "$here" || return
+
+  echo "== cli: finding the kit"
+  local v; v=$(cd "$tmp" && env -u APS_KIT_DIR "$bin" version --json)
+  [ "$(jq -r '.cli' <<<"$v")" = "$kitv" ] && ok "CLI version equals the kit's VERSION ($kitv)" || bad "aps version: $v"
+  (cd "$tmp" && env -u APS_KIT_DIR "$bin" doctor >/dev/null 2>&1); expect_exit "no kit to be found: usage error" 2 $?
+  [ "$(cd "$tmp" && env -u APS_KIT_DIR "$bin" doctor --json 2>/dev/null | jq -r 'has("error")')" = true ] && ok "with --json, the error is a JSON document on stdout" || bad "--json error document"
+  mkdir -p "$tmp/rel/bin" && cp "$bin" "$tmp/rel/bin/aps" && ln -s "$here/skills" "$tmp/rel/skills"
+  v=$(cd "$tmp" && env -u APS_KIT_DIR "$tmp/rel/bin/aps" version --json)
+  [ "$(jq -r '.kit + " " + .kit_source' <<<"$v")" = "$kitv executable" ] && ok "finds a kit shipped beside the binary (release-archive layout)" || bad "kit beside the binary: $v"
+  v=$(cd "$tmp" && APS_KIT_DIR="$here" "$tmp/rel/bin/aps" --kit "$here/skills/agentic-project-standard" version --json)
+  [ "$(jq -r '.kit_source' <<<"$v")" = flag ] && ok "--kit beats \$APS_KIT_DIR beats the binary's location" || bad "precedence: $v"
+  export APS_KIT_DIR="$here"
+
+  echo "== cli: aps new is scaffold.sh"
+  local i=0 opts same=true
+  for opts in "--lang go --profile product --ci gitlab" \
+              "--framework django --deploy k8s --agents claude,codex" \
+              "--lang typescript --no-ddd --ai-attribution allowed --line-length 100 --name web-app" \
+              "--lang none --ci none"; do
+    i=$((i + 1)); mkdir -p "$p/sh/$i" "$p/aps/$i"
+    # shellcheck disable=SC2086 # word-splitting the option list is intended
+    "$here/scaffold.sh" $opts "$p/sh/$i/demo" >"$tmp/sh.out" 2>&1; local rs=$?
+    # shellcheck disable=SC2086
+    "$bin" new $opts "$p/aps/$i/demo" >"$tmp/aps.out" 2>&1; local ra=$?
+    if [ "$rs $ra" != "0 0" ]; then same=false; bad "new $opts: scaffold.sh exit $rs, aps exit $ra"; continue; fi
+    if ! diff -r -x .git "$p/sh/$i/demo" "$p/aps/$i/demo" >"$tmp/diff.out"; then same=false; bad "aps new $opts: files differ"; head -20 "$tmp/diff.out"; fi
+    if [ "$(cd "$p/sh/$i/demo" && find . -path ./.git -prune -o -type f -perm -u+x -print | sort)" != "$(cd "$p/aps/$i/demo" && find . -path ./.git -prune -o -type f -perm -u+x -print | sort)" ]; then
+      same=false; bad "aps new $opts: executable bits differ"
+    fi
+    [ "$(sed "s#$p/sh/#X/#" "$tmp/sh.out")" = "$(sed "s#$p/aps/#X/#" "$tmp/aps.out")" ] || { same=false; bad "aps new $opts: output differs"; }
+  done
+  $same && ok "aps new writes the same files, modes and report as scaffold.sh ($i option sets)"
+  local js ja
+  js=$("$here/scaffold.sh" --lang rust --addons postgres --json --dry-run "$p/dry/demo"; echo "exit=$?")
+  ja=$("$bin" new --lang rust --addons postgres --json --dry-run "$p/dry/demo"; echo "exit=$?")
+  [ "$js" = "$ja" ] && [ ! -e "$p/dry" ] && jq -e '.dry_run' >/dev/null <<<"${ja%exit=*}" && ok "--json --dry-run: identical JSON, nothing written" || bad "--json --dry-run differs"
+  "$here/scaffold.sh" --lang cobol "$p/bad" >/dev/null 2>&1; rs=$?
+  "$bin" new --lang cobol "$p/bad" >/dev/null 2>&1; expect_exit "a rejected scaffold passes its exit code through" "$rs" $?
+
+  echo "== cli: aps doctor"
+  local target rd ra2 name
+  mkdir -p "$p/empty"
+  for target in "$p/sh/1/demo" "$p/empty" "$p/missing"; do
+    name="${target#"$p"/}"
+    "$here/doctor.sh" --json "$target" >"$tmp/d1.json" 2>/dev/null; rd=$?
+    "$bin" doctor --json "$target" >"$tmp/d2.json" 2>/dev/null; ra2=$?
+    if [ "$rd" = "$ra2" ] && cmp -s "$tmp/d1.json" "$tmp/d2.json"; then ok "doctor $name: exit $rd and the JSON report pass through"
+    else bad "doctor $name: doctor.sh exit $rd, aps exit $ra2"; fi
+  done
+  "$bin" doctor --bogus >/dev/null 2>&1; expect_exit "unknown option: usage error, as doctor.sh" 2 $?
+
+  echo "== cli: aps check"
+  d="$p/sh/4/demo"   # --lang none: shared steps only (format, lint, security, iac, image)
+  [ "$("$bin" -C "$d" check --list)" = "$("$d/scripts/check.sh" --list)" ] && ok "aps check --list is check.sh --list" || bad "check --list"
+  [ "$(cd "$d/docs" && "$bin" check --list)" = "$("$d/scripts/check.sh" --list)" ] && ok "finds the project from a subdirectory" || bad "check from a subdirectory"
+  quiet "$bin" -C "$d" check format lint && grep -q 'CHECK PASSED: format lint' "$tmp/last.log" && ok "runs the named steps" || { bad "check format lint"; show_log; }
+  "$bin" -C "$d" check nosuch >/dev/null 2>&1; expect_exit "unknown step: check.sh's exit 2 passes through" 2 $?
+  sed -i.bak 's/^step_format() .*/step_format() { echo planted; return 1; }/' "$d/scripts/check.sh" && rm -f "$d/scripts/check.sh.bak"
+  "$bin" -C "$d" check format lint >"$tmp/last.log" 2>&1; expect_exit "a failing step: exit 1 passes through" 1 $?
+  "$bin" -C "$d" check --keep-going format lint >"$tmp/last.log" 2>&1
+  grep -q '==> lint' "$tmp/last.log" && ok "--keep-going runs the steps after a failure" || { bad "--keep-going"; show_log; }
+  quiet "$bin" -C "$d" check --skip format format lint && grep -q 'format (skipped: CHECK_SKIP)' "$tmp/last.log" && ok "--skip sets CHECK_SKIP" || { bad "--skip"; show_log; }
+  "$bin" -C "$p/empty" check >/dev/null 2>&1; expect_exit "outside a project: usage error" 2 $?
+  "$bin" __complete -C "$d" check "" 2>/dev/null | grep -qx lint && ok "shell completion offers the project's steps" || bad "step completion"
+  "$bin" completion bash | grep -q '__aps' && ok "aps completion bash" || bad "completion bash"
+
+  echo "== cli: aps add module"
+  d="$p/aps/1/demo"   # go, product
+  quiet "$bin" -C "$d" add module orders --domain && [ -d "$d/internal/modules/orders/domain" ] && ok "creates a Go module with a domain layer" || { bad "add module (go)"; show_log; }
+  (cd "$d" && quiet go test ./internal/architecture/...) && ok "the new module passes the project's architecture tests" || { bad "architecture tests after add module"; show_log; }
+  "$bin" -C "$d" add module orders >/dev/null 2>&1; expect_exit "an existing module: new-module.sh's exit 1 passes through" 1 $?
+  "$bin" -C "$d" add module Bad >/dev/null 2>&1; expect_exit "an invalid name: new-module.sh's exit 2 passes through" 2 $?
+  "$bin" -C "$d" add module pay --persistence >/dev/null 2>&1; expect_exit "--persistence on a Go project: refused" 2 $?
+  [ ! -e "$d/internal/modules/pay" ] && ok "a refused option creates nothing" || bad "refused --persistence still created the module"
+  d="$p/aps/2/demo"   # django
+  quiet "$bin" -C "$d/components" add module billing --domain --persistence \
+    && [ -d "$d/components/billing/domain" ] && [ -f "$d/infrastructure/persistence/billing/models.py" ] \
+    && ok "creates a Django module with its ORM app (--persistence)" || { bad "add module --persistence (django)"; show_log; }
+  unset APS_KIT_DIR
+}
 
 which="${1:-all}"
 case "$which" in
-  all) section_core; section_security; section_python; section_django; section_flask; section_encore; section_ruby; section_typescript; section_go; section_rust; section_deploy ;;
-  core|security|python|django|flask|encore|ruby|typescript|go|rust|deploy) "section_$which" ;;
-  *) echo "usage: $0 [all|core|security|python|django|flask|encore|ruby|typescript|go|rust|deploy]"; exit 2 ;;
+  all) section_core; section_security; section_python; section_django; section_flask; section_encore; section_ruby; section_typescript; section_go; section_rust; section_cli; section_deploy ;;
+  core|security|python|django|flask|encore|ruby|typescript|go|rust|cli|deploy) "section_$which" ;;
+  *) echo "usage: $0 [all|core|security|python|django|flask|encore|ruby|typescript|go|rust|cli|deploy]"; exit 2 ;;
 esac
 echo
 if [ "$fails" -eq 0 ]; then echo "SELFTEST PASSED ($skips skipped)"; else echo "SELFTEST FAILED: $fails check(s), $skips skipped"; exit 1; fi
