@@ -4,6 +4,13 @@ Projects record the version they were scaffolded from in `.agentic-standard.json
 warns when a project is behind. To upgrade a project: read the entries since its version, re-run the
 scaffold (it never overwrites) and merge the files it lists as skipped, then update the version stamp.
 
+## 0.15.1
+- **Fix (`--deploy k8s`): `scripts/k8s.sh deploy` could wait forever on an image k3d never imported.**
+  `k3d image import` can fail inside a node (a race with its tools node) and still print "Successfully
+  imported"; the pod then can't pull its image. Seen once in this repo's CI. The deploy now checks that every
+  cluster node has every image (`crictl images`) and retries the import up to three times before failing
+  with the images that are missing.
+
 ## 0.15.0
 - **aps is the implementation; scaffold.sh and doctor.sh launch it** (step 4 of
   `docs/adr/0002-scaffolding-engine-in-go-with-manifests.md`). `aps new` and `aps doctor` run the Go engine
