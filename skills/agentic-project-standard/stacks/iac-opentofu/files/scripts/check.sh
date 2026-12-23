@@ -68,7 +68,9 @@ step_policy() {
   # trivy's built-in AWS checks (public buckets, missing public access blocks, unencrypted storage,
   # open ingress, IAM wildcards, ...) plus this repo's own Rego in policy/. --skip-check-update: the
   # checks bundled with the pinned trivy, so a result never changes without a version bump.
-  trivy config --quiet --skip-check-update --exit-code 1 --severity "$SEVERITY" \
+  # --timeout: trivy 0.77 loops on a module that calls itself. tofu init rejects that first, but with
+  # CHECK_KEEP_GOING the policy step still runs, so bound it instead of hanging the gate.
+  trivy config --quiet --skip-check-update --timeout 3m --exit-code 1 --severity "$SEVERITY" \
     --config-check policy --check-namespaces user --raw-config-scanners terraform \
     --skip-dirs '**/.terraform' --skip-dirs .tools . || rc=1
 
