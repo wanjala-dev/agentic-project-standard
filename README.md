@@ -103,7 +103,8 @@ The kit is found from `--kit <dir>`, then `$APS_KIT_DIR`, then the directories a
 
 Scaffolding is moving into Go: the kit is described by TOML manifests (`kit.toml`, and a `<layer>.toml`
 beside each layer) and embedded in the binary. Preview it with `aps new --engine go` (every stack;
-it writes what scaffold.sh writes, in the same order, which the self-test proves). Design and plan:
+it writes what scaffold.sh writes, in the same order, which the self-test proves) and `aps doctor --engine go`
+(the same report as doctor.sh). Design and plan:
 [docs/adr/0002-scaffolding-engine-in-go-with-manifests.md](docs/adr/0002-scaffolding-engine-in-go-with-manifests.md).
 
 ## What makes it agentic

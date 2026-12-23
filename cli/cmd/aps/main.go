@@ -17,6 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/doctor"
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/kit"
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/scaffolding"
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/sharedplatform/process"
@@ -27,7 +28,7 @@ import (
 // version is released together with the kit, so it equals the kit's VERSION file (the self-test checks
 // this). It is a variable only so a release build can stamp it with -ldflags "-X main.version=...";
 // nothing assigns it at run time.
-var version = "0.13.0"
+var version = "0.14.0"
 
 // env is the process environment main hands to run, so tests can supply their own.
 type env struct {
@@ -118,7 +119,10 @@ func newRoot(e env) *cobra.Command {
 	engine := scaffolding.New(scaffolding.Config{
 		Stdin: e.stdin, Stdout: e.stdout, Stderr: e.stderr, StdinTerminal: e.stdinTerminal, Revision: e.revision,
 	})
-	root.AddCommand(kit.Commands(kit.Config{Runner: runner, Getenv: e.getenv, Executable: e.executable, CLIVersion: version, Engine: engine})...)
+	root.AddCommand(kit.Commands(kit.Config{
+		Runner: runner, Getenv: e.getenv, Executable: e.executable, CLIVersion: version, Engine: engine,
+		Doctor: doctor.New(doctor.Config{Stdout: e.stdout, Stderr: e.stderr}),
+	})...)
 	root.AddCommand(workspace.Commands(workspace.Config{Runner: runner, Getenv: e.getenv})...)
 	addBanner(root, e, version)
 	return root

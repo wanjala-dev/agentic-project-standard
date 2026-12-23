@@ -7,8 +7,9 @@
 # core     = scaffold options + agent hooks (needs git, jq)
 # security = pinned installer, secret scan, vulnerable-dependency scan, git commit hook (needs network)
 # django   = --framework django against real Postgres (pgvector) and Valkey containers (needs docker)
-# cli      = the aps command (cli/): lint, unit tests, the Go scaffolding engine's parity with scaffold.sh,
-#            and aps new/doctor/check/add module against the real scripts (needs go >= 1.21, jq and network)
+# cli      = the aps command (cli/): lint, unit tests, the Go engine's parity with scaffold.sh and the Go
+#            doctor's with doctor.sh, and aps new/doctor/check/add module against the real scripts
+#            (needs go >= 1.21, jq and network)
 # iac      = --iac opentofu: the gate on a clean scaffold, and every planted policy mistake caught
 #            (keyless; needs curl, python3, jq and network; never touches a cloud account)
 # deploy   = --deploy k8s on a throwaway k3d cluster: phased deploy, NetworkPolicy and Pod Security
@@ -911,6 +912,11 @@ section_cli() {
   if APS_PARITY=1 quiet go test -count=1 -v -run 'TestParity' ./cli/internal/modules/scaffolding/; then
     ok "the Go engine matches scaffold.sh: $(grep -o '[0-9]* option sets cover every pair' "$tmp/last.log"), plus $(grep -c -- '^    --- PASS: TestParityCases/' "$tmp/last.log") fixed cases"
   else bad "engine parity with scaffold.sh"; grep -E -- '--- FAIL|differs|only in|exit code|report' "$tmp/last.log" | head -40 | sed 's/^/        /'; fi
+  # The Go doctor against doctor.sh: clean scaffolds of every stack, each check's mistake planted, repos never
+  # scaffolded (an OpenTofu one included), usage errors; text and --json, byte for byte, and exit codes.
+  if APS_PARITY=1 quiet go test -count=1 -v -run 'TestDoctorParity' ./cli/internal/modules/doctor/; then
+    ok "the Go doctor matches doctor.sh: $(grep -c -- '^    --- PASS: TestDoctorParity/' "$tmp/last.log") repositories (text, --json, exit codes), plus usage errors"
+  else bad "doctor parity with doctor.sh"; grep -E -- '--- FAIL|differs' "$tmp/last.log" | head -20 | sed 's/^/        /'; fi
   quiet go build -o "$bin" ./cli/cmd/aps && ok "builds the aps binary" || { bad "go build"; show_log; return; }
 
   echo "== cli: finding the kit"

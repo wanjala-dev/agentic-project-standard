@@ -156,9 +156,22 @@ conflicts left as markers.
 
 ### 5. Doctor in Go
 
-The same checks, ids, details, fixes, `--json` document and exit codes as `doctor.sh`, proven by a
-parity test on clean, broken and unstamped repos (step 3). It compares hook scripts with the embedded
-kit's, so it no longer needs a checkout.
+A module of its own, `doctor`: the checks are pure functions over a read-only `Repo` port (the disk and
+git in production, an in-memory repository in unit tests) and a `Kit` port (the version and the current
+hook scripts, from the embedded kit, so no checkout is needed). The same checks, ids, details, fixes,
+`--json` document and exit codes as `doctor.sh`, in the same order (step 3).
+
+Its parity test found four doctor.sh bugs, fixed in both:
+1. An OpenTofu repo that wasn't scaffolded was detected only with a provider lock file in the root
+   *and* one in a `live/<env>` root (`ls` of both fails when either is missing); either now suffices.
+2. The `:latest` check meant to skip comment lines, but its filter ran on `file:line:` output and never
+   matched, so `# FROM x:latest` failed the check.
+3. On macOS, a Dockerfile with no named stages passed "pinned by digest" whatever its base images:
+   `grep -vxE "scratch|"` is an error to BSD grep, which then printed nothing.
+4. `--help` printed a line of the script's code (`set -uo pipefail`).
+
+Lists in details are in byte order everywhere (hook scripts, actions, base images, the `:latest` files),
+not readdir or locale order.
 
 ### 6. Distribution (design and config; no tags or releases are published by this work)
 
@@ -206,7 +219,10 @@ normalizes nothing but the temporary directories' paths:
    variant; the scaffold.sh fixes above. Parity, compared in order with no normalization: a covering
    array over every stack (94 option sets), 81 fixed cases including all 27 combinations of the core
    self-test's leftover scan, the cli section's option sets, interactive runs for each stack and `--iac`.
-3. Doctor in Go, with parity.
+3. **Doctor in Go** (v0.14.0), with the fixes above. Preview: `aps doctor --engine go`. Parity: 35
+   repositories (clean scaffolds of every stack, each check's mistake planted, schema 1 and 2 stamps,
+   repositories never scaffolded, OpenTofu ones included), each audited as text, as `--json` and from
+   inside, byte for byte with the same exit code, plus the usage errors.
 4. The switch: `aps new` and `aps doctor` use the engine; scaffold.sh and doctor.sh become launchers or
    are removed; GoReleaser config and the release workflow; VERSION.
 

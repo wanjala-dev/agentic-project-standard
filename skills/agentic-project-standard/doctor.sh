@@ -14,7 +14,7 @@ json=false; dir="."
 for a in "$@"; do
   case "$a" in
     --json) json=true ;;
-    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,9{s/^# \{0,1\}//;p;}' "$0"; exit 0 ;;
     -*) echo "doctor: unknown option $a" >&2; exit 2 ;;
     *) dir="$a" ;;
   esac
@@ -33,9 +33,11 @@ if [ -f .agentic-standard.json ]; then
   lang=$(stamp_get lang); profile=$(stamp_get profile); ci=$(stamp_get ci); project_version=$(stamp_get version); iac=$(stamp_get iac)
 fi
 [ "$iac" = none ] && iac=""
-# An OpenTofu repo that wasn't scaffolded: roots with committed provider lock files and no app manifest.
+# An OpenTofu repo that wasn't scaffolded: a provider lock file in the root or a live/<env> root, and no
+# app manifest. (Each is tested on its own: ls of both fails when either is missing.)
 if [ -z "$iac" ] && { [ -z "$lang" ] || [ "$lang" = none ]; } && [ ! -f pyproject.toml ] && [ ! -f package.json ] && [ ! -f go.mod ] \
-  && [ ! -f Cargo.toml ] && [ ! -f Gemfile ] && ls .terraform.lock.hcl live/*/.terraform.lock.hcl >/dev/null 2>&1; then iac=opentofu; fi
+  && [ ! -f Cargo.toml ] && [ ! -f Gemfile ] \
+  && { [ -f .terraform.lock.hcl ] || ls live/*/.terraform.lock.hcl >/dev/null 2>&1; }; then iac=opentofu; fi
 if [ -z "$lang" ] || [ "$lang" = none ]; then
   if [ -f pyproject.toml ]; then lang=python; elif [ -f package.json ]; then lang=typescript
   elif [ -f go.mod ]; then lang=go; elif [ -f Cargo.toml ]; then lang=rust; elif [ -f Gemfile ]; then lang=ruby; else lang="${lang:-none}"; fi
@@ -98,7 +100,7 @@ done
 if [ -n "$missing" ]; then add hook-files fail "missing hook scripts:$missing" "Run '$scaffold_cmd'."
 elif [ -n "$stale" ]; then add hook-files warn "hook scripts differ from the standard's current version:$stale" "If you didn't change them on purpose, copy the current ones from the standard's starter/common/.claude/hooks/."
 else add hook-files pass "hook scripts match the standard"; fi
-nonexec=$(find .claude/hooks -name '*.sh' ! -name '_lib.sh' ! -perm -u+x 2>/dev/null | tr '\n' ' ')
+nonexec=$(find .claude/hooks -name '*.sh' ! -name '_lib.sh' ! -perm -u+x 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')
 [ -n "$nonexec" ] && add hook-exec fail "hook scripts are not executable: $nonexec" "chmod +x .claude/hooks/*.sh"
 
 # ---- architecture ------------------------------------------------------------------------
@@ -139,18 +141,27 @@ elif [ -n "$lock" ]; then
     else add lockfile fail "$f exists but is not committed" "git add $f"; fi
   else add lockfile fail "no lockfile ($lock)" "Create it (python: uv lock; typescript: npm install; ruby: bundle lock) and commit it."; fi
 fi
-unpinned=$(grep -rhoE 'uses: +[^ #]+@[^ #]+' .github/workflows 2>/dev/null | grep -vE '@[0-9a-f]{40}$' | grep -v 'uses: *\./' | sort -u | tr '\n' ' ')
+unpinned=$(grep -rhoE 'uses: +[^ #]+@[^ #]+' .github/workflows 2>/dev/null | grep -vE '@[0-9a-f]{40}$' | grep -v 'uses: *\./' | LC_ALL=C sort -u | tr '\n' ' ')
 if [ -d .github/workflows ]; then
   if [ -n "$unpinned" ]; then add actions-pinned fail "GitHub Actions not pinned by commit SHA: $unpinned" "Pin each action to a full commit SHA with the version in a comment (uses: org/action@<sha> # v1.2.3)."
   else add actions-pinned pass "GitHub Actions are pinned by commit SHA"; fi
 fi
-latest=$(grep -rnE '(image:|FROM|docker#[^:]*:).*:latest|image: *[a-z0-9./-]+ *$' Dockerfile* docker-compose*.yml compose*.yml .gitlab-ci.yml .buildkite 2>/dev/null | grep -v '^\s*#' | head -3 | tr '\n' ' ')
+# Files in a fixed order (a directory's files sorted, not in readdir order); comment lines don't count.
+latest_files=$( (LC_ALL=C; shopt -s nullglob; for f in Dockerfile* docker-compose*.yml compose*.yml .gitlab-ci.yml; do [ -e "$f" ] && echo "$f"; done
+                 find .buildkite -type f 2>/dev/null | LC_ALL=C sort) )
+latest=""
+if [ -n "$latest_files" ]; then
+  # shellcheck disable=SC2086 # one file per line; the kit's file names have no spaces
+  latest=$(IFS=$'\n'; grep -rnHE '(image:|FROM|docker#[^:]*:).*:latest|image: *[a-z0-9./-]+ *$' $latest_files 2>/dev/null \
+    | grep -vE '^[^:]*:[0-9]+:[[:space:]]*#' | head -3 | tr '\n' ' ')
+fi
 if [ -n "$latest" ]; then add no-latest fail "unpinned or :latest container image: $latest" "Pin an exact tag (and a digest for images you execute)."
 else add no-latest pass "no :latest container images"; fi
 # ---- containers and deploy ---------------------------------------------------------------
 if [ -f Dockerfile ]; then
   stages=$(sed -nE 's/^FROM .* AS ([A-Za-z0-9_.-]+).*/\1/Ip' Dockerfile | tr '\n' '|')   # FROM <stage> is not an image
-  nodigest=$(grep -E '^FROM ' Dockerfile | awk '{print $2}' | grep -v '@sha256:' | grep -vxE "scratch|${stages%|}" | sort -u | tr '\n' ' ')
+  # An empty alternative ("scratch|") is an error to BSD grep, which then printed nothing: unpinned images passed on macOS.
+  nodigest=$(grep -E '^FROM ' Dockerfile | awk '{print $2}' | grep -v '@sha256:' | grep -vxE "scratch${stages:+|${stages%|}}" | LC_ALL=C sort -u | tr '\n' ' ')
   if [ -n "$nodigest" ]; then add images-pinned warn "Dockerfile base images without a digest: $nodigest" "Pin each FROM by tag and digest (docker buildx imagetools inspect <image:tag> prints it); the update bot bumps both."
   else add images-pinned pass "Dockerfile base images are pinned by digest"; fi
   if grep -qE '^USER +([1-9][0-9]*)(:[0-9]+)? *$' Dockerfile; then add image-user pass "the image runs as a numeric non-root user"
