@@ -710,7 +710,8 @@ section_typescript() {
   rm -rf $M/billing $M/identity
   plant "type error (strict tsc)"              $M/shared_kernel/x.ts "export const n: number = 'one';" scripts/check.sh types
   plant "unused export (knip)"                 $M/shared_kernel/unused.ts "export const neverImported = 1;" scripts/check.sh deadcode
-  plant "untested code below the coverage floor" $M/shared_kernel/calc.ts "$(printf 'export function tier(n: number): number {\n  if (n > 3) return 1;\n  if (n > 2) return 2;\n  if (n > 1) return 3;\n  return 4;\n}\n')" scripts/check.sh test
+  # Enough untested code to fall below the floor however much the starter's own (tested) code grows.
+  plant "untested code below the coverage floor" $M/shared_kernel/calc.ts "$(for i in 1 2 3 4; do printf 'export function tier%s(n: number): number {\n  if (n > 3) return 1;\n  if (n > 2) return 2;\n  if (n > 1) return 3;\n  return 4;\n}\n' "$i"; done)" scripts/check.sh test
   cd "$here" || return
 }
 
