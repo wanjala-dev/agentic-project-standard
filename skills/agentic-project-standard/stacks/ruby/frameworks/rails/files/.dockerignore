@@ -1,0 +1,9 @@
+.git
+.env*
+!.env.example
+log/*
+tmp/*
+coverage
+node_modules
+.tools
+test

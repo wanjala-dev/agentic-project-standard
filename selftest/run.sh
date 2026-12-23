@@ -2,7 +2,7 @@
 # Self-test for the standard. Scaffolds throwaway projects and proves that each claim holds:
 # the gate passes on a clean scaffold, planted problems are caught, and the hooks block what they say.
 #
-#   selftest/run.sh [all|core|security|python|django|flask|encore|typescript|go|rust|deploy]    (default: all)
+#   selftest/run.sh [all|core|security|python|django|flask|encore|ruby|typescript|go|rust|deploy]    (default: all)
 #
 # core     = scaffold options + agent hooks (needs git, jq)
 # security = pinned installer, secret scan, vulnerable-dependency scan, git commit hook (needs network)
@@ -134,15 +134,44 @@ section_core() {
   scaffold --lang python --name lay-py "$p/lay-py" && (cd "$p/lay-py" && quiet scripts/new-module.sh orders --domain)
   scaffold --framework django --name lay-dj "$p/lay-dj" && (cd "$p/lay-dj" && quiet scripts/new-module.sh orders --domain --persistence)
   scaffold --framework flask --name lay-fl "$p/lay-fl"
+  scaffold --lang ruby --name lay-rb "$p/lay-rb" && (cd "$p/lay-rb" && quiet scripts/new-module.sh orders --domain)
+  if "$here/scaffold.sh" --lang ruby --framework none "$p/bad6" >/dev/null 2>&1; then bad "--lang ruby --framework none accepted"; else ok "Ruby is supported through Rails (--lang ruby --framework none is refused)"; fi
+  scaffold --framework rails --ci gitlab --name rb-gl "$p/rb-gl"; scaffold --framework rails --ci buildkite --name rb-bk "$p/rb-bk"; scaffold --framework rails --name rb-gh "$p/rb-gh"
+  scaffold --framework django --ci gitlab --name dj-gl "$p/dj-gl"; scaffold --framework django --ci buildkite --name dj-bk "$p/dj-bk"; scaffold --framework django --name dj-gh "$p/dj-gh"
+  scaffold --lang python --ci gitlab --name py-gl "$p/py-gl"
+  local db_ci=true
+  for f in "$p/rb-gh/.github/workflows/pr-checks.yml" "$p/rb-gl/.gitlab-ci.yml" "$p/rb-bk/.buildkite/compose.ci.yml" \
+           "$p/dj-gh/.github/workflows/pr-checks.yml" "$p/dj-gl/.gitlab-ci.yml" "$p/dj-bk/.buildkite/compose.ci.yml"; do
+    grep -q 'pgvector/pgvector:.*@sha256:' "$f" && grep -qE '(TEST_)?DATABASE_URL' "$f" || { db_ci=false; echo "        no Postgres service in $f"; }
+  done
+  grep -q 'pgvector' "$p/py-gl/.gitlab-ci.yml" && db_ci=false
+  grep -q 'python:3.14-bookworm' "$p/dj-bk/.buildkite/compose.ci.yml" || db_ci=false
+  $db_ci && ok "Rails and Django pipelines (GitHub, GitLab, Buildkite) run the gate beside a pinned Postgres; plain Python has none" || bad "database CI services"
+  grep -q 'package-ecosystem: bundler' "$p/rb-gh/.github/dependabot.yml" && ok "Dependabot updates the Gemfile.lock pins" || bad "ruby dependabot"
   if "$here/scaffold.sh" --framework encore --lang python "$p/bad5" >/dev/null 2>&1; then bad "--framework encore with --lang python accepted"; else ok "rejects a framework with the wrong language"; fi
   scaffold --framework encore --ci gitlab --name enc-gl "$p/enc-gl"; scaffold --framework encore --ci buildkite --name enc-bk "$p/enc-bk"
   scaffold --lang typescript --ci gitlab --name ts-gl "$p/ts-gl"
   grep -q 'node:26.15.1-trixie' "$p/enc-gl/.gitlab-ci.yml" && grep -q 'user: node' "$p/enc-gl/.gitlab-ci.yml" && grep -q 'docker-buildx' "$p/enc-gl/.gitlab-ci.yml" \
     && grep -q 'propagate-uid-gid: true' "$p/enc-bk/.buildkite/pipeline.yml" && grep -q 'image: docker:29' "$p/ts-gl/.gitlab-ci.yml" \
     && ok "Encore pipelines run the gate on glibc 2.39+ as a non-root user (framework CI variant); plain TypeScript keeps its own" || bad "encore CI variant"
+  # Every stack, framework and CI under one distinctive name: no template placeholder (__NAME__) or the kit's
+  # sample name ("demo") may survive into a project, in any file.
+  local spec ci n leftovers="" d="$p/names"
+  for spec in "--lang python" "--framework django --deploy k8s" "--framework flask --addons postgres" "--framework encore --deploy k8s" \
+              "--lang ruby --deploy k8s" "--lang typescript --deploy k8s" "--lang go" "--lang rust" "--lang none"; do
+    for ci in github gitlab buildkite; do
+      n=$(printf '%s' "$spec $ci" | tr -cd 'a-z' | cut -c1-30)
+      # shellcheck disable=SC2086 # spec is a list of flags
+      "$here/scaffold.sh" $spec --ci "$ci" --name zebra-api "$d/$n" >/dev/null 2>&1 || leftovers+="scaffold failed: $spec $ci; "
+    done
+  done
+  leftovers+=$(grep -rlE '__[A-Z][A-Z0-9_]+__' "$d" --exclude-dir=.git | xargs grep -lvE '__(init|main|name|file|dirname|tests)__' 2>/dev/null | head -3 | tr '\n' ' ')
+  leftovers+=$(grep -rliw 'demo' "$d" --exclude-dir=.git | head -3 | tr '\n' ' ')
+  [ -z "$leftovers" ] && ok "no placeholder or sample name survives scaffolding, in any stack, framework or CI" || bad "leftovers in scaffolds: $leftovers"
+  grep -q '"TITLE": "zebra-api API"' "$d"/frameworkdjango*/config/settings/base.py && ok "the Django API schema is titled with the project name" || bad "django API title"
   scaffold --lang typescript --deploy k8s --name ts-k8s "$p/ts-k8s"
   grep -qx 'deploy' "$p/ts-k8s/.prettierignore" && ok "TypeScript + --deploy k8s: Prettier leaves the Kubernetes manifests alone" || bad "prettier would reformat deploy/"
-  quiet $L "$p/lay-py" "$p/lay-dj" "$p/lay-fl" && ok "starter modules (python, django, flask, and new-module output) follow architecture.md §3" \
+  quiet $L "$p/lay-py" "$p/lay-dj" "$p/lay-fl" "$p/lay-rb" && ok "starter modules (python, django, flask, rails, and new-module output) follow architecture.md §3" \
     || { bad "a scaffold's module layout drifts from architecture.md §3"; show_log; }
   mkdir -p "$p/lay-dj/components/identity/infrastructure/persistence" && : > "$p/lay-dj/components/identity/domain/user.py" \
     && : > "$p/lay-dj/components/identity/infrastructure/persistence/models.py"
@@ -418,6 +447,17 @@ section_django() {
   docker run --rm --read-only --tmpfs /tmp --cap-drop ALL "${env_args[@]}" demo:dev migrate 2>&1 | grep -q 'Applying identity.0001_initial' \
     && ok "the image's migrate applies the custom user model's migration to Postgres" || bad "migrate in the image"
   image_contract demo:dev "${env_args[@]}"
+  # Swagger UI in the production image: the page, and its JavaScript served by WhiteNoise (no CDN).
+  local dc="$pre-docs" dport=$((20000 + RANDOM % 20000)) docs asset
+  docker run -d --name "$dc" --read-only --tmpfs /tmp --cap-drop ALL -p "127.0.0.1:$dport:8080" "${env_args[@]}" demo:dev >/dev/null \
+    && cleanups=("docker rm -f $dc" ${cleanups[@]+"${cleanups[@]}"})
+  for _ in $(seq 1 50); do curl -fsS "localhost:$dport/healthz" >/dev/null 2>&1 && break; sleep 0.2; done
+  docs=$(curl -s "localhost:$dport/api/docs/")
+  asset=$(grep -oE '/static/drf_spectacular_sidecar/swagger-ui-dist/swagger-ui-bundle[^"]*\.js' <<<"$docs" | head -1)
+  [ -n "$asset" ] && [ "$(curl -s -o /dev/null -w '%{http_code}' "localhost:$dport$asset")" = 200 ] \
+    && [ "$(curl -s "localhost:$dport/api/schema/?format=json" | jq -r .info.title)" = "demo API" ] \
+    && ok "the image serves Swagger UI at /api/docs/ with its own assets, for the OpenAPI schema at /api/schema/" || bad "swagger UI in the image (asset: ${asset:-none})"
+  docker rm -f "$dc" >/dev/null
   local w="$pre-worker" age code
   docker run -d --name "$w" --read-only --tmpfs /tmp --cap-drop ALL "${env_args[@]}" demo:dev worker >/dev/null && cleanups=("docker rm -f $w" ${cleanups[@]+"${cleanups[@]}"})
   sleep 15
@@ -526,6 +566,48 @@ section_encore() {
   jq '.expose += [{"service": "api", "path": "/internal/{*rest}"}]' "$tmp/gw.bak" > gateways/public/encore.gateway.json
   if quiet scripts/check.sh image; then bad "route exposed without regenerating the infra config (not caught)"; else grep -q 'out of date' "$tmp/last.log" && ok "a newly exposed route must be committed to the infra config (review sees it)" || { bad "stale infra message"; show_log; }; fi
   cp "$tmp/gw.bak" gateways/public/encore.gateway.json
+  cd "$here" || return
+}
+
+# ------------------------------------------------------------------------------------------
+section_ruby() {
+  echo "== ruby (--framework rails: Rails API on Postgres)"
+  ruby -e 'exit(Gem::Version.new(RUBY_VERSION) >= Gem::Version.new("4.0") ? 0 : 1)' 2>/dev/null \
+    || { skip "ruby (needs Ruby 4.0+; found $(ruby -e 'print RUBY_VERSION' 2>/dev/null || echo none))"; return; }
+  command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 || { skip "ruby (docker not running: the suite needs Postgres)"; return; }
+  local p="$tmp/rb" pre="selftest-rb-$$"; scaffold --lang ruby --deploy k8s --name demo "$p"; cd "$p" || return
+  grep -q 'added for rails: postgres' "$tmp/scaffold.log" && ok "--lang ruby means Rails, and brings the postgres rules" || bad "ruby implies rails + postgres"
+  [ -f app/modules/notes.rb ] && [ -f app/modules/notes/infrastructure/repositories/note_record.rb ] && [ -f app/modules/notes/domain/model/note.rb ] \
+    && [ -f test/modules/notes/unit/service_test.rb ] && [ -f test/modules/notes/integration/api_test.rb ] && [ -f .claude/rules/ruby.md ] \
+    && [ -f compose.yml ] && [ -f .env.example ] && [ ! -e config/master.key ] && [ ! -e config/credentials.yml.enc ] && grep -q '^module Demo$' config/application.rb \
+    && ok "§3 layout: modules in app/modules (records beside their repository), tests in test/modules/<m>/{unit,integration}; no credentials file" || bad "rails layout"
+  [ -f deploy/k8s/components/rails-local/kustomization.yaml ] && grep -q 'components/rails-local' deploy/k8s/overlays/local/kustomization.yaml \
+    && ! grep -q 'components/rails' deploy/k8s/overlays/prod/kustomization.yaml && ok "--deploy k8s adds local-only Rails settings" || bad "rails k8s component"
+  gitinit
+  start_services "$pre"
+  export TEST_DATABASE_URL="${DATABASE_URL%/app}/app_test"
+  { quiet bundle lock --add-platform x86_64-linux aarch64-linux && quiet bundle install; } && ok "bundle lock + install" || { bad "bundle"; show_log; cd "$here"; return; }
+  grep -qE '^    (actiontext|actioncable|actionmailbox|activestorage) ' Gemfile.lock && bad "unused Rails frameworks are in Gemfile.lock" || ok "only the Rails frameworks the app loads are installed"
+  quiet scripts/install-tools.sh || { bad "install-tools"; show_log; }
+  commit_all
+  gate_clean
+  local env_args=(--network "$svc_net" -e "DATABASE_URL=postgresql://app:local-only@$pre-pg:5432/app" -e ALLOWED_HOSTS=localhost
+    -e "SECRET_KEY_BASE=selftest-$(od -An -N48 -tx1 /dev/urandom | tr -d ' \n')")
+  image_contract demo:dev "${env_args[@]}"
+
+  plant "domain names Active Record"            app/modules/notes/domain/model/bad.rb $'module Notes\n  module Domain\n    module Model\n      class Bad < ActiveRecord::Base\n      end\n    end\n  end\nend' scripts/check.sh arch
+  plant "application names its own infrastructure" app/modules/notes/application/use_cases/leak.rb $'module Notes\n  module Application\n    module UseCases\n      class Leak\n        def x = Infrastructure::Repositories::NoteRecord\n      end\n    end\n  end\nend' scripts/check.sh arch
+  plant "a layer name §3 doesn't list"          app/modules/notes/helpers/x.rb $'module Notes\n  module Helpers\n    X = 1\n  end\nend' scripts/check.sh arch
+  rmdir app/modules/notes/helpers app/modules/notes/application/use_cases 2>/dev/null
+  plant "a file that doesn't define the constant its path names" app/modules/notes/application/misnamed.rb $'module Notes\n  module Application\n    class Other\n    end\n  end\nend' scripts/check.sh autoload
+  quiet scripts/new-module.sh billing --domain && quiet scripts/check.sh arch autoload \
+    && ok "scripts/new-module.sh creates a module that passes the architecture tests" || { bad "new-module"; show_log; }
+  plant "another module's internals are named"  app/modules/billing/application/charge.rb $'module Billing\n  module Application\n    class Charge\n      def x = Notes::Application::Service\n    end\n  end\nend' scripts/check.sh arch
+  rm -rf app/modules/billing app/modules/billing.rb test/modules/billing
+  printf 'class AddTitle < ActiveRecord::Migration[8.1]\n  def change = add_column(:notes, :title, :text)\nend\n' > db/migrate/20991231000000_add_title.rb
+  if quiet scripts/check.sh schema; then bad "migration without its db/schema.rb change (not caught)"; else ok "a migration without its db/schema.rb change is caught"; fi
+  rm -f db/migrate/20991231000000_add_title.rb; git checkout -q -- db/schema.rb
+  unset DATABASE_URL REDIS_URL CELERY_BROKER_URL TEST_DATABASE_URL
   cd "$here" || return
 }
 
@@ -747,6 +829,23 @@ section_deploy() {
     [ "$st" = 200 ] && [ "$made" = 201 ] && ok "encore /readyz and a write through the gateway work in the cluster" || bad "encore in cluster: readyz $st, POST $made"
     cd "$p" || return
   else skip "encore deploy (needs Node 26+ and a non-root user)"; fi
+
+  # Rails in the same cluster: the image's `migrate` in the Job, then Puma behind the probes.
+  if ruby -e 'exit(Gem::Version.new(RUBY_VERSION) >= Gem::Version.new("4.0") ? 0 : 1)' 2>/dev/null; then
+    local rn="$tmp/k8s-rb" RN="kubectl --context k3d-$cluster -n demo-rb"
+    scaffold --framework rails --deploy k8s --ci none --name demo-rb "$rn"; cd "$rn" || return
+    cp -R "$p/.tools" .tools; gitinit
+    { quiet bundle lock --add-platform x86_64-linux aarch64-linux && quiet scripts/install-tools.sh; } || { bad "rails lock"; show_log; }
+    commit_all
+    if quiet scripts/k8s.sh deploy; then ok "rails deploy: postgres -> migrate Job (bin/rails db:migrate) -> Puma"
+    else bad "rails k8s deploy"; show_log; $RN get pods -o wide 2>&1 | sed 's/^/        /'; fi
+    $RN port-forward svc/demo-rb 18088:80 >/dev/null 2>&1 & local pf4=$!
+    local rs=""; for _ in $(seq 1 30); do rs=$(curl -s -o /dev/null -w '%{http_code}' localhost:18088/readyz 2>/dev/null); [ "$rs" = 200 ] && break; sleep 0.5; done
+    local rmade; rmade=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{"body":"in k8s"}' localhost:18088/api/notes)
+    kill "$pf4" 2>/dev/null; wait "$pf4" 2>/dev/null
+    [ "$rs" = 200 ] && [ "$rmade" = 201 ] && ok "rails /readyz and a write work in the cluster (host check passes the probes)" || bad "rails in cluster: readyz $rs, POST $rmade"
+    cd "$p" || return
+  else skip "rails deploy (needs Ruby 4.0+)"; fi
   quiet scripts/k8s.sh down && ok "scripts/k8s.sh down deletes the cluster" || bad "k8s.sh down"
   unset KUBECONFIG K3D_CLUSTER
   cd "$here" || return
@@ -754,9 +853,9 @@ section_deploy() {
 
 which="${1:-all}"
 case "$which" in
-  all) section_core; section_security; section_python; section_django; section_flask; section_encore; section_typescript; section_go; section_rust; section_deploy ;;
-  core|security|python|django|flask|encore|typescript|go|rust|deploy) "section_$which" ;;
-  *) echo "usage: $0 [all|core|security|python|django|flask|encore|typescript|go|rust|deploy]"; exit 2 ;;
+  all) section_core; section_security; section_python; section_django; section_flask; section_encore; section_ruby; section_typescript; section_go; section_rust; section_deploy ;;
+  core|security|python|django|flask|encore|ruby|typescript|go|rust|deploy) "section_$which" ;;
+  *) echo "usage: $0 [all|core|security|python|django|flask|encore|ruby|typescript|go|rust|deploy]"; exit 2 ;;
 esac
 echo
 if [ "$fails" -eq 0 ]; then echo "SELFTEST PASSED ($skips skipped)"; else echo "SELFTEST FAILED: $fails check(s), $skips skipped"; exit 1; fi

@@ -1,0 +1,15 @@
+# Rails settings for the local cluster. The key below is for a throwaway local cluster only. In
+# production, SECRET_KEY_BASE (bin/rails secret) comes from your secret manager into Secret
+# "__K8S_NAME__-secrets", and ALLOWED_HOSTS lists your real hostnames; the app refuses to boot without them.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+secretGenerator:
+  - name: __K8S_NAME__-secrets
+    behavior: merge
+    literals:
+      - SECRET_KEY_BASE=local-cluster-only-not-a-secret-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+configMapGenerator:
+  - name: __K8S_NAME__-config
+    behavior: merge
+    literals:
+      - ALLOWED_HOSTS=localhost,127.0.0.1,__K8S_NAME__

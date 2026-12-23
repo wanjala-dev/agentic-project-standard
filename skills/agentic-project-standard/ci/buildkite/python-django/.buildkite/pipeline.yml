@@ -1,0 +1,22 @@
+# Two steps: the gate that git hooks and agents run (scripts/check.sh) in a pinned container beside a
+# Postgres service (.buildkite/compose.ci.yml), and the image build + scan on the agent host, which has
+# the Docker daemon.
+# Images are pinned by exact tag; Renovate (renovate.json) pins them by digest and proposes updates.
+steps:
+  - label: ":white_check_mark: check"
+    env:
+      CHECK_SKIP: image # runs in the image step below
+    command:
+      - pip install --quiet --root-user-action=ignore "uv==0.14.0"
+      - scripts/install-tools.sh
+      - scripts/check.sh
+    plugins:
+      - docker-compose#v5.18.0:
+          run: check
+          config: .buildkite/compose.ci.yml
+          mount-checkout: true
+          propagate-environment: true
+  - label: ":docker: image"
+    command:
+      - scripts/install-tools.sh
+      - scripts/check.sh image

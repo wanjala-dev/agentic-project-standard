@@ -4,10 +4,11 @@
 #
 #   scaffold.sh                              interactive: asks for the essentials
 #   scaffold.sh [options] <dir>
-#     --lang      python | typescript | go | rust | none        (default: python)
-#     --framework none | django | flask (python) | encore (typescript): a runnable app on the framework
+#     --lang      python | typescript | go | rust | ruby | none (default: python; ruby means Rails)
+#     --framework none | django | flask (python) | encore (typescript) | rails (ruby): a runnable app
 #                 django brings the postgres and celery add-ons, Valkey (Redis-compatible) and gunicorn;
-#                 encore is Encore v2, self-hosted (never Encore Cloud), with Express and Postgres
+#                 encore is Encore v2, self-hosted (never Encore Cloud), with Express and Postgres;
+#                 rails is a Rails API on Postgres (Ruby is supported through Rails)
 #     --addons    comma list: celery (python only), postgres (any); django = --framework django
 #     --profile   prototype | service | product                 (default: service)
 #     --ci        github | gitlab | buildkite | none            (default: github)
@@ -32,7 +33,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 version="$(cat "$here/VERSION" 2>/dev/null || echo 0.0.0)"
-LANGS="python typescript go rust none"
+LANGS="python typescript go rust ruby none"
 lang="" framework="" addons="" profile="" ci="" deploy="" ddd="" agents="" name="" gomod="" target="" interactive=false
 ai_attr="none" pyver="3.14" linelen="" json=false dry=false
 
@@ -93,6 +94,7 @@ if [ -z "$target" ] || $interactive; then   # interactive (answers read from std
     ask addons "Python add-ons (comma list, or 'none')" "none"
   else
     [ "$lang" = typescript ] && ask framework "Framework" "none" none encore
+    [ "$lang" = ruby ] && framework=rails
     ask addons "Add-ons: postgres, or 'none'" "none"
   fi
   [ "$addons" = none ] && addons=""
@@ -103,10 +105,12 @@ if [ -z "$target" ] || $interactive; then   # interactive (answers read from std
   if [ "$lang" = go ]; then ask gomod "Go module path" "example.com/$name"; fi
 fi
 
+[ "$lang" = ruby ] && [ -z "$framework" ] && framework=rails   # Ruby is supported through Rails
 framework="${framework:-none}"
-in_list "$framework" none django flask encore || die "unknown --framework '$framework' (none, django, flask, encore)"
+in_list "$framework" none django flask encore rails || die "unknown --framework '$framework' (none, django, flask, encore, rails)"
+[ "$lang" = ruby ] && [ "$framework" = none ] && die "--lang ruby needs --framework rails (Ruby is supported through Rails)"
 if [ "$framework" != none ]; then
-  case "$framework" in django|flask) fwlang=python ;; encore) fwlang=typescript ;; esac
+  case "$framework" in django|flask) fwlang=python ;; encore) fwlang=typescript ;; rails) fwlang=ruby ;; esac
   [ -z "$lang" ] || [ "$lang" = "$fwlang" ] || die "--framework $framework needs --lang $fwlang"
   lang=$fwlang
 fi
@@ -143,8 +147,11 @@ done
 
 # Django is a full service: its rules and migration tests (the django add-on), Postgres, and Celery.
 implied=()
-if [ "$framework" = django ] || [ "$framework" = encore ]; then
-  needed="django postgres celery"; [ "$framework" = encore ] && needed="postgres"   # the Encore starter declares a database
+if [ "$framework" = django ] || [ "$framework" = encore ] || [ "$framework" = rails ]; then
+  case "$framework" in
+    django) needed="django postgres celery" ;;
+    *)      needed="postgres" ;;   # the Encore and Rails starters store notes in Postgres
+  esac
   for a in $needed; do
     in_list "$a" ${addon_list[@]+"${addon_list[@]}"} || { addon_list+=("$a"); [ "$a" = django ] || implied+=("$a"); }
   done
@@ -205,6 +212,7 @@ if [ "$deploy" = k8s ]; then
   in_list postgres ${addon_list[@]+"${addon_list[@]}"} && copy_tree "$here/starter/deploy-k8s-postgres"
   [ "$framework" = django ] && copy_tree "$here/starter/deploy-k8s-django"
   [ "$framework" = encore ] && copy_tree "$here/starter/deploy-k8s-encore"
+  [ "$framework" = rails ] && copy_tree "$here/starter/deploy-k8s-rails"
 fi
 for a in ${agent_list[@]+"${agent_list[@]}"}; do [ "$a" != claude ] && copy_tree "$here/starter/agents/$a"; done
 
@@ -230,6 +238,7 @@ case "$lang" in
   typescript) arch_cmd="npm run -s test:arch";                arch_dir='`tests/architecture/`';    public_api="the module's \`index.ts\`" ;;
   go)         arch_cmd="go test ./internal/architecture/..."; arch_dir='`internal/architecture/`'; public_api="the module's root package" ;;
   rust)       arch_cmd="cargo test -q -p architecture";       arch_dir='`crates/architecture/`';   public_api="what the module crate's \`lib.rs\` exports" ;;
+  ruby)       arch_cmd="scripts/check.sh arch";               arch_dir='`test/architecture/`';     public_api='`app/modules/<module>.rb`' ;;
   *)          arch_cmd="";                                    arch_dir="your architecture tests";  public_api="its public API" ;;
 esac
 
@@ -258,6 +267,12 @@ if ! $dry; then
   subst pyproject.toml __PROJECT_NAME__ "$name"
   subst package.json __PROJECT_NAME__ "$name"
   subst config/settings/base.py __PROJECT_NAME__ "$name"
+  subst tests/test_api_docs.py __PROJECT_NAME__ "$name"
+  if [ "$lang" = ruby ]; then   # the Rails application's constant: my-api -> MyApi (Ruby constants start with a letter)
+    rb_app=$(printf '%s' "$name" | awk -F'[-._]' '{ for (i = 1; i <= NF; i++) printf "%s%s", toupper(substr($i, 1, 1)), substr($i, 2) }')
+    [[ "$rb_app" =~ ^[A-Z] ]] || rb_app="App$rb_app"
+    subst config/application.rb __RUBY_APP__ "$rb_app"
+  fi
   if [ "$lang" = go ]; then for f in ${copied[@]+"${copied[@]}"}; do case "$f" in *.go|go.mod|.golangci.yml) subst "$f" __GO_MODULE__ "$gomod" ;; esac; done; fi
   for f in ${copied[@]+"${copied[@]}"}; do case "$f" in scripts/container.sh|scripts/k8s.sh|scripts/encore-infra.sh|compose.yml|deploy/*.yaml|deploy/*.json|docs/runbooks/*.md) subst "$f" __K8S_NAME__ "$k8s_name" ;; esac; done
   # Overlays list every optional component; keep the ones this project has.
@@ -267,6 +282,8 @@ if ! $dry; then
       in_list postgres ${addon_list[@]+"${addon_list[@]}"} || drop_lines "$ko" 'components/postgres-local'
       [ "$framework" = django ] || { drop_lines "$ko" 'components/valkey-local'; drop_lines "$ko" 'components/celery'; drop_lines "$ko" 'components/django'; }
       [ "$framework" = encore ] || { drop_lines "$ko" 'components/encore'; drop_lines "$ko" '# encore'; }
+      [ "$framework" = rails ] || drop_lines "$ko" 'components/rails'
+
       if was_copied "$ko" && ! grep -q '\.\./components/' "$target/$ko"; then drop_lines "$ko" '^components:'; fi
     done
   fi
@@ -280,7 +297,7 @@ if ! $dry; then
   else attr="AI co-author trailers on commits are fine; keep your tool's default."; fi
   subst AGENTS.md __AI_ATTRIBUTION__ "$attr"
   subst .claude/rules/branching.md __AI_ATTRIBUTION__ "$attr"
-  for f in .gitlab-ci.yml .buildkite/pipeline.yml; do subst "$f" __PYTHON_VERSION__ "$pyver"; done
+  for f in .gitlab-ci.yml .buildkite/pipeline.yml .buildkite/compose.ci.yml; do subst "$f" __PYTHON_VERSION__ "$pyver"; done
   if [ "$lang" = python ] && [ "$pyver" != 3.14 ]; then
     subst pyproject.toml '>=3.14' ">=$pyver"
     subst pyproject.toml 'py314' "py$(echo "$pyver" | tr -d .)"
@@ -362,6 +379,8 @@ case "$lang" in
               fi ;;
   go)         next+=("scripts/install-tools.sh golangci-lint govulncheck && scripts/check.sh   (module: $gomod)") ;;
   rust)       next+=("scripts/install-tools.sh cargo-deny cargo-llvm-cov && scripts/check.sh") ;;
+  ruby)       next+=("bundle lock --add-platform x86_64-linux aarch64-linux && bundle install && scripts/install-tools.sh   (commit Gemfile.lock; Ruby $(cat "$here/stacks/ruby/files/.ruby-version" | sed 's/ruby-//'))")
+              next+=("docker compose up -d --wait && bin/rails db:prepare && scripts/check.sh   (tests and the schema check need Postgres; .env.example)") ;;
   none)       next+=("scripts/install-tools.sh, then add your stack's steps to scripts/check.sh") ;;
 esac
 if [ "$lang" != none ]; then

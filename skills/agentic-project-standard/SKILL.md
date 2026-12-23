@@ -1,6 +1,6 @@
 ---
 name: agentic-project-standard
-description: The engineering standard for EVERY new project and for bringing an existing repo up to standard. Ships tested starters for Python (Django and Flask frameworks; Celery and Postgres add-ons), TypeScript, Go and Rust via an interactive scaffold. Covers sizing the project (prototype/service/product), what to set up on day one (AGENTS.md + CLAUDE.md, rules, tests, lint, CI, hooks, ADRs, secrets, lockfiles + update bot), the architecture to follow (modular monolith of DDD bounded contexts with public APIs; Explicit Architecture inside each module to the depth it needs; aggregates, domain events, outbox; all enforced by architecture tests), how to work (worktrees, trunk-based, small PRs, verify-don't-guess, no shortcuts, reuse before build), and the definition-of-done checklist. Use when starting a new project or service, scaffolding a repo, writing a repo's AGENTS.md/CLAUDE.md, adding a new module/bounded context, or reviewing whether a repo meets the standard. Triggers on "new project", "new repo", "new service in python/typescript/go/rust", "django", "celery", "scaffold", "bootstrap", "start a service", "set up the repo", "project standard", "is this up to standard".
+description: The engineering standard for EVERY new project and for bringing an existing repo up to standard. Ships tested starters for Python (Django and Flask frameworks; Celery and Postgres add-ons), TypeScript (Encore framework), Go, Rust and Ruby (Rails) via an interactive scaffold. Covers sizing the project (prototype/service/product), what to set up on day one (AGENTS.md + CLAUDE.md, rules, tests, lint, CI, hooks, ADRs, secrets, lockfiles + update bot), the architecture to follow (modular monolith of DDD bounded contexts with public APIs; Explicit Architecture inside each module to the depth it needs; aggregates, domain events, outbox; all enforced by architecture tests), how to work (worktrees, trunk-based, small PRs, verify-don't-guess, no shortcuts, reuse before build), and the definition-of-done checklist. Use when starting a new project or service, scaffolding a repo, writing a repo's AGENTS.md/CLAUDE.md, adding a new module/bounded context, or reviewing whether a repo meets the standard. Triggers on "new project", "new repo", "new service in python/typescript/go/rust/ruby", "django", "celery", "rails", "encore", "scaffold", "bootstrap", "start a service", "set up the repo", "project standard", "is this up to standard".
 ---
 
 # Agentic Project Standard
@@ -83,8 +83,8 @@ are listed as skipped, to merge by hand), records the choices in `AGENTS.md` and
 
 | Option | Choices (default first) |
 |---|---|
-| `--lang` | python, typescript, go, rust, none |
-| `--framework` | none, django, flask (python); encore (typescript): a runnable app on the framework. django brings postgres + celery |
+| `--lang` | python, typescript, go, rust, ruby (Rails), none |
+| `--framework` | none, django, flask (python); encore (typescript); rails (ruby): a runnable app on the framework. django brings postgres + celery; encore and rails bring postgres |
 | `--addons` | celery (python); postgres (any). `django` is kept as an alias for `--framework django` |
 | `--profile` | service, prototype, product |
 | `--ci` | github, gitlab, buildkite, none |
@@ -105,6 +105,7 @@ that call it, so changing CI provider changes one small file.
 | **typescript** | Prettier, ESLint strict-type-checked, `tsc` strict, knip (dead code), Vitest + coverage, dependency-cruiser | `tests/architecture/` |
 | **go** | gofmt, `go vet`, golangci-lint, race detector + coverage, **govulncheck** | `internal/architecture/` |
 | **rust** | rustfmt, clippy pedantic (no unwrap/panic, `unsafe` forbidden), coverage, **cargo-deny** | `crates/architecture/` + compiler-enforced crate visibility |
+| **ruby** (Rails) | RuboCop (+ Rails, Minitest, Performance; Security cops on), `zeitwerk:check`, Minitest + SimpleCov on real Postgres, `db/schema.rb` matches the migrations | `test/architecture/` (Prism-based constant resolution) |
 
 **Security, on every stack:** `scripts/security.sh` runs **gitleaks** (secrets in the working tree,
 staged changes and history) and **osv-scanner** (known-vulnerable dependencies in any lockfile).
@@ -129,8 +130,9 @@ the cluster, registry and secret manager are the owner's choice.
 
 | Framework | Gives you |
 |---|---|
-| **django** | A runnable service laid out per architecture.md §3: modules in `components/`, ORM models in `infrastructure/persistence/<module>/` (installed automatically), settings per environment (`config/settings/{base,local,dev,test,prod}.py`), custom user model with a domain entity + repository, DRF + OpenAPI (deny by default), Celery worker + beat on Valkey, Django cache, S3-or-disk storage, Postgres full-text search, gunicorn, health checks that survive Kubernetes probes, `requirements/` generated from `uv.lock`; gate adds `makemigrations --check`, `check --deploy` and migration-safety tests; tests run on real Postgres (compose.yml) |
+| **django** | A runnable service laid out per architecture.md §3: modules in `components/`, ORM models in `infrastructure/persistence/<module>/` (installed automatically), settings per environment (`config/settings/{base,local,dev,test,prod}.py`), custom user model with a domain entity + repository, DRF (deny by default) with an OpenAPI 3 schema and Swagger UI + ReDoc served by the app (no CDN), Celery worker + beat on Valkey, Django cache, S3-or-disk storage, Postgres full-text search, gunicorn, health checks that survive Kubernetes probes, `requirements/` generated from `uv.lock`; gate adds `makemigrations --check`, `check --deploy` and migration-safety tests; tests run on real Postgres (compose.yml) |
 | **flask** | App factory, env settings, health + readiness checks (Postgres with the add-on), gunicorn, `requirements/` |
+| **rails** | A Rails API (only the Rails frameworks it loads) laid out per architecture.md §3: modules in `app/modules/<module>/` with a public `app/modules/<module>.rb`, Active Record classes beside the repository that maps them to domain values (`Data.define`), tests in `test/modules/<m>/{unit,integration}`, Puma with JSON logs and a drained SIGTERM, production config that fails at boot without its secrets; gate adds `zeitwerk:check` and a schema-drift check. Brakeman is not included (its license needs a paid license for commercial use) |
 | **encore** | Encore v2, **self-hosted only** (never Encore Cloud; telemetry off): an `api` service (Express) with a §3 module over Encore's Postgres, a public gateway that exposes only listed routes, `encore test` with coverage and `encore check` in the gate, a distroless Node 26 image and a golang-migrate migrations image (0 findings), infra configs generated from the code and committed so route changes are reviewed |
 
 | Add-on | Gives you |

@@ -23,3 +23,6 @@ SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
 # HSTS preload is hard to undo (browsers ship the list); opt in deliberately, not by default.
 SILENCED_SYSTEM_CHECKS = ["security.W021"]
+
+# Static files: hashed names (cacheable forever) and pre-compressed copies, served by WhiteNoise.
+STORAGES = {**STORAGES, "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"}}  # noqa: F405

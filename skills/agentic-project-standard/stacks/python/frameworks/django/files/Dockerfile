@@ -13,6 +13,10 @@ COPY config ./config
 COPY components ./components
 COPY infrastructure ./infrastructure
 RUN .venv/bin/python -m compileall -q config components infrastructure
+# Static files (the API docs' assets) are collected at build time: the runtime filesystem is read-only.
+# Production settings need these values to import; they are placeholders, not used for anything.
+RUN DJANGO_SETTINGS_MODULE=config.settings.prod DJANGO_SECRET_KEY=collectstatic-only DJANGO_ALLOWED_HOSTS=build.invalid \
+    DATABASE_URL=postgresql://build@build.invalid/build .venv/bin/python manage.py collectstatic --noinput --verbosity 0
 
 FROM python:3.14-slim-bookworm@sha256:4d84f2ac464feeb211ba2fdc3e8766446938404b01ab71b16171404119d20b85
 # No package manager at runtime: the app runs from /app/.venv. (pip also vendors an old setuptools
