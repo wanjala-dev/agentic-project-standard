@@ -13,7 +13,10 @@ COPY components ./components
 FROM python:3.14-slim-bookworm@sha256:4d84f2ac464feeb211ba2fdc3e8766446938404b01ab71b16171404119d20b85
 # No package manager at runtime: the app runs from /app/.venv. (pip also vendors an old setuptools
 # that image scanners rightly flag.)
-RUN python -m pip uninstall --yes --quiet pip
+RUN python -m pip uninstall --yes --quiet pip \
+    # A named non-root user: some tools (Celery among them) treat a uid with no passwd entry as suspect.
+    && groupadd --system --gid 65532 app \
+    && useradd --system --uid 65532 --gid 65532 --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /app
 COPY --from=build /app /app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 HOST=0.0.0.0 PORT=8080

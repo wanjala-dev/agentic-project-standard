@@ -28,12 +28,13 @@ cluster's node (`k3d image import`).
 A deploy applies the rendered overlay in three phases, selected by the `app.kubernetes.io/component`
 label:
 
-1. Everything that is neither `web` nor `migrate`: namespace, config, network policies, and dependencies
-   such as the local database. Waits for the database to be ready.
+1. Everything that is not the app or `migrate`: namespace, config, network policies, and dependencies
+   such as the local database and Valkey. Waits for each to be ready.
 2. `migrate`: deletes the previous migrate Job (Jobs are immutable), applies the new one, and waits for it
    to complete. A failed migration stops the deploy and prints the Job's logs; the old web pods keep
    serving.
-3. `web`: the Deployment and Service. Waits for the rollout.
+3. The app: `web` (Deployment and Service), plus `worker` and `beat` for Django + Celery. Waits for each
+   rollout. Beat runs exactly one replica with the `Recreate` strategy, so two never overlap.
 
 Your production pipeline should follow the same three phases.
 

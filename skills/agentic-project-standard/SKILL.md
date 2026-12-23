@@ -1,6 +1,6 @@
 ---
 name: agentic-project-standard
-description: The engineering standard for EVERY new project and for bringing an existing repo up to standard. Ships tested starters for Python (+ Django, Celery, Postgres add-ons), TypeScript, Go and Rust via an interactive scaffold. Covers sizing the project (prototype/service/product), what to set up on day one (AGENTS.md + CLAUDE.md, rules, tests, lint, CI, hooks, ADRs, secrets, lockfiles + update bot), the architecture to follow (modular monolith of DDD bounded contexts with public APIs; Explicit Architecture inside each module to the depth it needs; aggregates, domain events, outbox; all enforced by architecture tests), how to work (worktrees, trunk-based, small PRs, verify-don't-guess, no shortcuts, reuse before build), and the definition-of-done checklist. Use when starting a new project or service, scaffolding a repo, writing a repo's AGENTS.md/CLAUDE.md, adding a new module/bounded context, or reviewing whether a repo meets the standard. Triggers on "new project", "new repo", "new service in python/typescript/go/rust", "django", "celery", "scaffold", "bootstrap", "start a service", "set up the repo", "project standard", "is this up to standard".
+description: The engineering standard for EVERY new project and for bringing an existing repo up to standard. Ships tested starters for Python (Django and Flask frameworks; Celery and Postgres add-ons), TypeScript, Go and Rust via an interactive scaffold. Covers sizing the project (prototype/service/product), what to set up on day one (AGENTS.md + CLAUDE.md, rules, tests, lint, CI, hooks, ADRs, secrets, lockfiles + update bot), the architecture to follow (modular monolith of DDD bounded contexts with public APIs; Explicit Architecture inside each module to the depth it needs; aggregates, domain events, outbox; all enforced by architecture tests), how to work (worktrees, trunk-based, small PRs, verify-don't-guess, no shortcuts, reuse before build), and the definition-of-done checklist. Use when starting a new project or service, scaffolding a repo, writing a repo's AGENTS.md/CLAUDE.md, adding a new module/bounded context, or reviewing whether a repo meets the standard. Triggers on "new project", "new repo", "new service in python/typescript/go/rust", "django", "celery", "scaffold", "bootstrap", "start a service", "set up the repo", "project standard", "is this up to standard".
 ---
 
 # Agentic Project Standard
@@ -69,6 +69,8 @@ scaffold.sh --lang typescript --ci gitlab ./web-api
 scaffold.sh --lang go --module github.com/acme/svc --ci buildkite ./svc
 scaffold.sh --lang rust --profile product ./engine
 scaffold.sh --lang go --addons postgres --deploy k8s ./svc   # + Kustomize manifests and a local k3d cluster
+scaffold.sh --framework django --deploy k8s ./svc             # Django + DRF + Celery + Valkey + Postgres
+scaffold.sh --framework flask --addons postgres ./api
 scaffold.sh --lang none ./anything            # common kit only
 scaffold.sh --lang go --json --dry-run ./svc  # machine-readable plan, nothing written
 ```
@@ -81,7 +83,8 @@ are listed as skipped, to merge by hand), records the choices in `AGENTS.md` and
 | Option | Choices (default first) |
 |---|---|
 | `--lang` | python, typescript, go, rust, none |
-| `--addons` | django, celery (python); postgres (any) |
+| `--framework` | none, django, flask (python): a runnable app on the framework. django brings postgres + celery |
+| `--addons` | celery (python); postgres (any). `django` is kept as an alias for `--framework django` |
 | `--profile` | service, prototype, product |
 | `--ci` | github, gitlab, buildkite, none |
 | `--deploy` | none, k8s: Kustomize base + `local`/`prod` overlays, k3d cluster config, `scripts/k8s.sh` (no Terraform or cloud setup) |
@@ -123,9 +126,13 @@ NetworkPolicy) plus `overlays/local` and `overlays/prod`, in a namespace that en
 Production gets a starting overlay and a runbook (`docs/runbooks/kubernetes.md`), not infrastructure:
 the cluster, registry and secret manager are the owner's choice.
 
+| Framework | Gives you |
+|---|---|
+| **django** | A runnable service: settings per environment (`config/settings/{base,local,dev,test,prod}.py`), custom user model, DRF + OpenAPI (deny by default), Celery worker + beat on Valkey, Django cache, S3-or-disk storage, Postgres full-text search, gunicorn, health checks that survive Kubernetes probes, `requirements/` generated from `uv.lock`; gate adds `makemigrations --check`, `check --deploy` and migration-safety tests; tests run on real Postgres (compose.yml) |
+| **flask** | App factory, env settings, health + readiness checks (Postgres with the add-on), gunicorn, `requirements/` |
+
 | Add-on | Gives you |
 |---|---|
-| **django** (python) | Django rules + a test that keeps migrations lock-safe and reversible |
 | **celery** (python) | Celery rules + canonical config + tests for task names, routes and time limits |
 | **postgres** (any) | Postgres rules: pooling, N+1 + query-count tests, indexes, constraints, migration locks |
 

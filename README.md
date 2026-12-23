@@ -19,6 +19,10 @@ Run one command, answer a few questions, and get a repo where the rules are **en
 - **Security by default, with free open-source tools:** gitleaks (secrets), osv-scanner (vulnerable
   dependencies), trivy (container images and Kubernetes/Dockerfile misconfigurations), govulncheck,
   cargo-deny, all installed pinned and checksum-verified. See [TOOLS.md](skills/agentic-project-standard/TOOLS.md).
+- **Frameworks, not just languages:** `--framework django` gives a runnable service the way a real
+  product needs it: settings per environment, a custom user model, DRF + OpenAPI, Celery worker and beat
+  on Valkey, caching, S3 storage, Postgres search, tests on real Postgres, and `requirements/` generated
+  from the lockfile. `--framework flask` gives a lean app factory. Encore and Rails are next.
 - **A container from day one:** each stack ships a small health server (`/healthz`, `/readyz`, SIGTERM
   drain, a `migrate` command) and a multi-stage Dockerfile: base images pinned by digest, non-root, no
   package manager at runtime. The gate builds and scans the image.
@@ -33,7 +37,7 @@ Run one command, answer a few questions, and get a repo where the rules are **en
 |---|---|
 | `skills/agentic-project-standard/SKILL.md` | The standard: size profiles, working rules, day-one checklist, definition of done |
 | `…/architecture.md`, `operations.md`, `architecture-tests.md` | The reasoning: module rules and DDD, running it in production, how the tests work |
-| `…/stacks/` | Tested starters for **python** (+ **django**, **celery**, **postgres** add-ons), **typescript**, **go**, **rust** |
+| `…/stacks/` | Tested starters for **python** (frameworks **django**, **flask**; add-ons **celery**, **postgres**), **typescript**, **go**, **rust** |
 | `…/starter/`, `templates/`, `ci/` | Stack-neutral files: hooks, scripts, `AGENTS.md`, rules, CI for each provider |
 | `scaffold.sh`, `doctor.sh` | Scaffold a project (never overwrites); check any repo against the standard |
 | `selftest/run.sh` | Proves the gate passes when clean and that every planted problem is caught |
@@ -54,7 +58,8 @@ Then ask Claude to "start a new Go service to the project standard", or run
 ```bash
 git clone https://github.com/wanjala-dev/agentic-project-standard.git
 agentic-project-standard/scaffold.sh            # interactive
-agentic-project-standard/scaffold.sh --lang python --addons django,celery,postgres ./my-service
+agentic-project-standard/scaffold.sh --framework django --deploy k8s ./my-service   # Django + DRF + Celery + Valkey + Postgres
+agentic-project-standard/scaffold.sh --framework flask --addons postgres ./my-api
 agentic-project-standard/scaffold.sh --lang typescript --ci gitlab ./my-api
 agentic-project-standard/scaffold.sh --lang go --module github.com/me/svc --ci buildkite ./svc
 agentic-project-standard/scaffold.sh --lang go --addons postgres --deploy k8s ./svc   # + Kubernetes
@@ -115,7 +120,7 @@ it is caught. Raw results: [`evals/results/`](evals/results/).
 
 ## Changing the standard
 
-Change it here, then run `selftest/run.sh [core|security|python|typescript|go|rust|deploy]` (each section
+Change it here, then run `selftest/run.sh [core|security|python|django|flask|typescript|go|rust|deploy]` (each section
 needs its toolchain; missing ones are skipped locally; `deploy` needs Docker and creates, then deletes, its
 own throwaway k3d cluster). CI runs every section with its toolchain, plus
 a zizmor audit of every workflow. Lessons from real projects land here, not only in the project.

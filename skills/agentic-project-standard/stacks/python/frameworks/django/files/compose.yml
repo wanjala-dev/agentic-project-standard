@@ -1,0 +1,33 @@
+# Local dependencies only: the app runs on your machine (or in k3d with --deploy k8s).
+#   docker compose up -d --wait     then use the URLs in .env.example
+# Bound to 127.0.0.1, so they aren't reachable from your network. These credentials are for these
+# throwaway local services only. Images are pinned by tag and digest.
+name: __K8S_NAME__
+services:
+  postgres:
+    image: pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d  # Postgres 18 + pgvector
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: local-only
+      POSTGRES_DB: app
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "app", "-d", "app"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  valkey:
+    # Valkey: the BSD-licensed, Redis-compatible fork (see TOOLS.md). Celery broker and Django cache.
+    image: valkey/valkey:9.2.2-trixie@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  pgdata:

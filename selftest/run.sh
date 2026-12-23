@@ -2,17 +2,22 @@
 # Self-test for the standard. Scaffolds throwaway projects and proves that each claim holds:
 # the gate passes on a clean scaffold, planted problems are caught, and the hooks block what they say.
 #
-#   selftest/run.sh [all|core|security|python|typescript|go|rust|deploy]    (default: all)
+#   selftest/run.sh [all|core|security|python|django|flask|typescript|go|rust|deploy]    (default: all)
 #
 # core     = scaffold options + agent hooks (needs git, jq)
 # security = pinned installer, secret scan, vulnerable-dependency scan, git commit hook (needs network)
+# django   = --framework django against real Postgres (pgvector) and Valkey containers (needs docker)
 # deploy   = --deploy k8s on a throwaway k3d cluster: phased deploy, NetworkPolicy and Pod Security
 #            enforcement, a failing migration (needs docker and network; never touches other clusters)
 # Each language section needs its toolchain (uv / node+npm / go >= 1.21 / cargo) and network.
 # Missing toolchains are reported as SKIPPED, never as passed; CI runs every section.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)"
+# Containers and clusters a section starts register their cleanup here, so they go away however the run ends.
+cleanups=()
+on_exit() { local c; for c in ${cleanups[@]+"${cleanups[@]}"}; do eval "$c" >/dev/null 2>&1; done; rm -rf "$tmp"; }
+trap on_exit EXIT
 fails=0; skips=0
 ok()   { printf '  ok    %s\n' "$1"; }
 bad()  { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
@@ -36,21 +41,23 @@ plant() {
 }
 # image_contract <image>: the runtime contract (docs/runbooks/runtime.md), checked against a built image
 # under the same restrictions the Kubernetes manifests apply (read-only root, no capabilities).
-image_contract() {
-  local img="$1" name="selftest-contract-$$" port code took h r n
+image_contract() { # image_contract <image> [extra docker run args, e.g. --network and -e for a framework's settings]
+  local img="$1" name="selftest-contract-$$" port code took h r n; shift
   if ! command -v docker >/dev/null 2>&1 || ! docker image inspect "$img" >/dev/null 2>&1; then skip "runtime contract (no docker, or the gate didn't build $img)"; return; fi
   port=$((20000 + RANDOM % 20000))
-  docker run -d --name "$name" --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges     -p "127.0.0.1:$port:8080" "$img" >/dev/null || { bad "container starts"; return; }
+  docker run -d --name "$name" --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+    -p "127.0.0.1:$port:8080" "$@" "$img" >/dev/null || { bad "container starts"; return; }
   for _ in $(seq 1 50); do curl -fsS "localhost:$port/healthz" >/dev/null 2>&1 && break; sleep 0.2; done
   h=$(curl -s -o /dev/null -w '%{http_code}' "localhost:$port/healthz"); r=$(curl -s -o /dev/null -w '%{http_code}' "localhost:$port/readyz")
   n=$(curl -s -o /dev/null -w '%{http_code}' "localhost:$port/nope")
   took=$(date +%s); docker stop -t 15 "$name" >/dev/null; took=$(($(date +%s) - took)); code=$(docker inspect -f '{{.State.ExitCode}}' "$name")
-  docker logs "$name" 2>/dev/null | head -1 | jq -e . >/dev/null 2>&1 && local json=true || local json=false
+  local first; first=$(docker logs "$name" 2>&1 | head -1)
+  jq -e . >/dev/null 2>&1 <<<"$first" && local json=true || local json=false
   docker rm "$name" >/dev/null
   [ "$h $r $n" = "200 200 404" ] && ok "image serves /healthz and /readyz (read-only root, no capabilities)" || bad "health endpoints: healthz=$h readyz=$r unknown=$n"
   [ "$code" = 0 ] && [ "$took" -lt 10 ] && ok "SIGTERM drains and exits 0 (${took}s)" || bad "SIGTERM: exit $code after ${took}s"
-  $json && ok "logs are JSON lines on stdout" || bad "first log line is not JSON"
-  docker run --rm --read-only --tmpfs /tmp --cap-drop ALL "$img" migrate >/dev/null 2>&1 && ok "'migrate' runs and exits 0" || bad "migrate command"
+  $json && ok "logs are JSON lines on stdout" || bad "first log line is not JSON: $first"
+  docker run --rm --read-only --tmpfs /tmp --cap-drop ALL "$@" "$img" migrate >/dev/null 2>&1 && ok "'migrate' runs and exits 0" || bad "migrate command"
   case "$(docker image inspect -f '{{.Config.User}}' "$img")" in ''|0|0:*|root|root:*) bad "image runs as root" ;; [0-9]*) ok "image runs as a numeric non-root user" ;; *) bad "image user is not numeric" ;; esac
 }
 gate_clean() { # run the full gate on a clean scaffold
@@ -74,7 +81,7 @@ section_core() {
     [ -f "$p/addons/$f" ] || bad "add-on file missing: $f"
   done; ok "python add-ons copy their rules and files"
   head -2 "$p/addons/.claude/rules/python.md" | grep -q '^paths:' && ok "stack rules are path-scoped" || bad "stack rules not path-scoped"
-  grep -q "python + django, celery, postgres" "$p/addons/AGENTS.md" && ok "stack recorded in AGENTS.md" || bad "stack not recorded"
+  grep -q "python/django + celery, postgres" "$p/addons/AGENTS.md" && ok "stack recorded in AGENTS.md (the django add-on means the django framework)" || bad "stack not recorded"
   [ ! -e "$p/addons/docs/domain/glossary.md" ] && ! grep -q 'ddd' "$p/addons/AGENTS.md" && ok "DDD docs are off by default for a service"
   [ ! -e "$p/addons/docs/architecture/architecture.md" ] && [ -f "$p/addons/docs/architecture/README.md" ] \
     && ! grep -q '__' "$p/addons/docs/architecture/README.md" && ok "a short architecture summary is copied, not the full docs"
@@ -299,9 +306,9 @@ section_security() {
 
 # ------------------------------------------------------------------------------------------
 section_python() {
-  echo "== python (+ django, celery, postgres add-ons)"
+  echo "== python (+ celery, postgres add-ons)"
   command -v uv >/dev/null 2>&1 || { skip "python (uv not installed)"; return; }
-  local p="$tmp/py"; scaffold --lang python --addons django,celery,postgres --name demo "$p"; cd "$p" || return
+  local p="$tmp/py"; scaffold --lang python --addons celery,postgres --name demo "$p"; cd "$p" || return
   gitinit
   quiet uv lock && ok "uv lock" || { bad "uv lock"; show_log; }
   info "$(uv --version), $(uv run python --version 2>/dev/null)"
@@ -326,10 +333,6 @@ section_python() {
   plant "unit test uses the DB"                $C/billing/tests/unit/test_x.py 'pytestmark = __import__("pytest").mark.django_db' $A
   plant "celery task without explicit name"    $C/billing/infrastructure/tasks.py $'from celery import shared_task\n@shared_task\ndef charge(): ...' $A
   plant "celery task name not routed"          $C/billing/infrastructure/tasks.py $'from celery import shared_task\n@shared_task(name="billing.charge_invoice")\ndef charge(): ...' $A
-  plant "non-atomic concurrent index migration" infrastructure/persistence/billing/migrations/0002_idx.py \
-    $'from django.contrib.postgres.operations import AddIndexConcurrently\nclass Migration:\n    operations = [AddIndexConcurrently("m", None)]' $A
-  plant "irreversible data migration"          infrastructure/persistence/billing/migrations/0003_data.py \
-    $'from django.db import migrations\nclass Migration:\n    operations = [migrations.RunPython(lambda a, s: None)]' $A
   mkdir -p $C/billing/utils
   if quiet uv run pytest tests/architecture/test_context_layout.py -q -p no:cacheprovider; then bad "unknown module folder (not caught)"; else ok "unknown module folder"; fi
   rmdir $C/billing/utils
@@ -337,6 +340,91 @@ section_python() {
   plant "type error (mypy strict)"             $C/shared_kernel/x.py $'def f(a: int) -> str:\n    return a' scripts/check.sh types
   plant "insecure call (ruff security rules)"  $C/shared_kernel/x.py $'import subprocess\n\n\ndef run(cmd: str) -> None:\n    subprocess.run(cmd, shell=True, check=True)' scripts/check.sh lint
   plant "untested code below the coverage floor" $C/shared_kernel/x.py "$(printf 'def a(n: int) -> int:\n    if n > 3:\n        return 1\n    if n > 2:\n        return 2\n    if n > 1:\n        return 3\n    return 4\n\n\ndef b(n: int) -> int:\n    if n > 3:\n        return 1\n    if n > 2:\n        return 2\n    if n > 1:\n        return 3\n    return 4\n')" scripts/check.sh test
+  cd "$here" || return
+}
+
+# ------------------------------------------------------------------------------------------
+# start_services <prefix>: throwaway Postgres (with pgvector) and Valkey on free localhost ports and a
+# private network; exports DATABASE_URL / REDIS_URL / CELERY_BROKER_URL for the host and sets $svc_net.
+start_services() {
+  local pre="$1" pg_port=$((30000 + RANDOM % 10000)) kv_port=$((40000 + RANDOM % 10000))
+  svc_net="$pre-net"
+  docker network create "$svc_net" >/dev/null && cleanups+=("docker network rm $svc_net")
+  docker run -d --name "$pre-pg" --network "$svc_net" -e POSTGRES_USER=app -e POSTGRES_PASSWORD=local-only -e POSTGRES_DB=app \
+    -p "127.0.0.1:$pg_port:5432" pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d >/dev/null \
+    && cleanups=("docker rm -f $pre-pg" ${cleanups[@]+"${cleanups[@]}"})
+  docker run -d --name "$pre-kv" --network "$svc_net" -p "127.0.0.1:$kv_port:6379" \
+    valkey/valkey:9.2.2-trixie@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d >/dev/null \
+    && cleanups=("docker rm -f $pre-kv" ${cleanups[@]+"${cleanups[@]}"})
+  for _ in $(seq 1 60); do docker exec "$pre-pg" pg_isready -U app -d app >/dev/null 2>&1 && break; sleep 1; done
+  export DATABASE_URL="postgresql://app:local-only@127.0.0.1:$pg_port/app" REDIS_URL="redis://127.0.0.1:$kv_port/1" CELERY_BROKER_URL="redis://127.0.0.1:$kv_port/0"
+}
+
+section_django() {
+  echo "== django (--framework django: postgres, celery, valkey)"
+  command -v uv >/dev/null 2>&1 || { skip "django (uv not installed)"; return; }
+  command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 || { skip "django (docker not running: the suite needs Postgres)"; return; }
+  local p="$tmp/dj" pre="selftest-dj-$$"; scaffold --framework django --deploy k8s --name demo "$p"; cd "$p" || return
+  grep -q 'added for django: postgres celery' "$tmp/scaffold.log" && ok "--framework django brings the postgres and celery add-ons" || bad "implied add-ons"
+  [ -f config/settings/base.py ] && [ -f config/settings/local.py ] && [ -f config/settings/dev.py ] && [ -f config/settings/test.py ] && [ -f config/settings/prod.py ] \
+    && [ ! -e components/main.py ] && [ -f compose.yml ] && [ -f .env.example ] && [ ! -e .env ] \
+    && ok "settings per environment (base, local, dev, test, prod), compose.yml and .env.example; no stdlib server" || bad "django layout"
+  [ -f deploy/k8s/components/celery/celery.yaml ] && [ -f deploy/k8s/components/valkey-local/valkey.yaml ] && grep -q 'components/celery' deploy/k8s/overlays/prod/kustomization.yaml \
+    && ok "--deploy k8s adds Celery worker + beat (all environments) and a local Valkey" || bad "django k8s components"
+  gitinit
+  start_services "$pre"
+  quiet uv lock && quiet scripts/requirements.sh && ok "uv lock, and requirements/ generated from it" || { bad "uv lock / requirements"; show_log; }
+  grep -q '^django==' requirements/base.txt && grep -q -- '--hash=sha256:' requirements/base.txt && ok "requirements/base.txt pins Django, with hashes" || bad "requirements/base.txt"
+  quiet scripts/install-tools.sh || { bad "install-tools"; show_log; }
+  commit_all
+  gate_clean
+  local env_args=(--network "$svc_net" -e "DATABASE_URL=postgresql://app:local-only@$pre-pg:5432/app" -e "REDIS_URL=redis://$pre-kv:6379/1"
+    -e "CELERY_BROKER_URL=redis://$pre-kv:6379/0" -e "DJANGO_SECRET_KEY=selftest-$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')" -e DJANGO_ALLOWED_HOSTS=localhost
+    -e DJANGO_SECURE_SSL_REDIRECT=false)   # as on a local cluster: no TLS proxy in front
+  docker run --rm --read-only --tmpfs /tmp --cap-drop ALL "${env_args[@]}" demo:dev migrate 2>&1 | grep -q 'Applying identity.0001_initial' \
+    && ok "the image's migrate applies the custom user model's migration to Postgres" || bad "migrate in the image"
+  image_contract demo:dev "${env_args[@]}"
+  local w="$pre-worker" age code
+  docker run -d --name "$w" --read-only --tmpfs /tmp --cap-drop ALL "${env_args[@]}" demo:dev worker >/dev/null && cleanups=("docker rm -f $w" ${cleanups[@]+"${cleanups[@]}"})
+  sleep 15
+  age=$(docker exec "$w" python -c "import os,time; print(int(time.time() - os.path.getmtime('/tmp/celery-worker-alive')))" 2>/dev/null)
+  [ -n "$age" ] && [ "$age" -lt 30 ] && ok "the Celery worker connects to Valkey and keeps its liveness file fresh (${age}s old)" || { bad "celery worker liveness"; docker logs "$w" 2>&1 | tail -10; }
+  docker stop -t 30 "$w" >/dev/null; code=$(docker inspect -f '{{.State.ExitCode}}' "$w")
+  docker logs "$w" 2>&1 | grep -q 'SecurityWarning' && bad "Celery warns about the image's user" || ok "no Celery security warnings (named non-root user)"
+  [ "$code" = 0 ] && ok "the worker shuts down warm on SIGTERM and exits 0" || bad "worker exit code $code"
+
+  local M=components/identity/infrastructure/persistence
+  cp $M/models.py "$tmp/models.bak"
+  printf '    nickname = __import__("django.db.models", fromlist=["x"]).CharField(max_length=40, default="")\n' >> $M/models.py
+  if quiet scripts/check.sh migrations; then bad "model change without a migration (not caught)"; else ok "a model change without its migration is caught (makemigrations --check)"; fi
+  cp "$tmp/models.bak" $M/models.py
+  cp config/settings/prod.py "$tmp/prod.bak"; printf '\nSECURE_HSTS_SECONDS = 0\n' >> config/settings/prod.py
+  if quiet scripts/check.sh deploycheck; then bad "insecure production setting (not caught)"; else ok "an insecure production setting is caught (check --deploy)"; fi
+  cp "$tmp/prod.bak" config/settings/prod.py
+  local A="uv run pytest tests/architecture -q -p no:cacheprovider"
+  plant "non-atomic concurrent index migration" $M/migrations/0002_idx.py \
+    $'from django.contrib.postgres.operations import AddIndexConcurrently\nclass Migration:\n    operations = [AddIndexConcurrently("m", None)]' $A
+  plant "irreversible data migration"          $M/migrations/0003_data.py \
+    $'from django.db import migrations\nclass Migration:\n    operations = [migrations.RunPython(lambda a, s: None)]' $A
+  printf 'six==1.17.0\n' >> requirements/base.txt
+  if quiet scripts/check.sh requirements; then bad "hand-edited requirements/ (not caught)"; else ok "requirements/ out of sync with uv.lock is caught"; fi
+  git checkout -q requirements/base.txt
+  unset DATABASE_URL REDIS_URL CELERY_BROKER_URL
+  cd "$here" || return
+}
+
+section_flask() {
+  echo "== flask (--framework flask + postgres)"
+  command -v uv >/dev/null 2>&1 || { skip "flask (uv not installed)"; return; }
+  local p="$tmp/fl"; scaffold --framework flask --addons postgres --name demo "$p"; cd "$p" || return
+  grep -q '^    "psycopg\[binary\]' pyproject.toml && [ -f .claude/rules/flask.md ] && [ ! -e components/main.py ] \
+    && ok "flask + postgres: database driver enabled, Flask rules, no stdlib server" || bad "flask layout"
+  gitinit
+  quiet uv lock && quiet scripts/requirements.sh && ok "uv lock, and requirements/ generated from it" || { bad "uv lock / requirements"; show_log; }
+  quiet scripts/install-tools.sh || { bad "install-tools"; show_log; }
+  commit_all
+  gate_clean
+  image_contract demo:dev
   cd "$here" || return
 }
 
@@ -472,14 +560,14 @@ section_deploy() {
   cp "$tmp/df.bak" Dockerfile
 
   # Cleanup is scoped to the cluster this test created, by name, whatever happens below.
-  trap 'k3d cluster delete "'"$cluster"'" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
+  cleanups=("k3d cluster delete $cluster" ${cleanups[@]+"${cleanups[@]}"})
   quiet scripts/k8s.sh up && ok "scripts/k8s.sh up creates the cluster" || { bad "k8s.sh up"; show_log; cd "$here"; return; }
   [ "$(kubectl config current-context 2>/dev/null)" = prod-elsewhere ] && ok "creating the cluster leaves the current kubectl context alone" || bad "k8s.sh up switched the current context"
   if quiet scripts/k8s.sh deploy; then ok "scripts/k8s.sh deploy: database -> migrate Job -> web rollout"; else bad "k8s.sh deploy"; show_log; cd "$here"; return; fi
   local K="kubectl --context k3d-$cluster -n $ns"
   $K logs job/demo-migrate 2>/dev/null | grep -q 'no migrations yet' && ok "the migrate Job ran the image's migrate command" || bad "migrate job logs"
   $K port-forward svc/demo 18089:80 >/dev/null 2>&1 & local pf=$!
-  local hz=""; for _ in $(seq 1 30); do hz=$(curl -fsS localhost:18089/healthz 2>/dev/null) && break; sleep 0.5; done; kill "$pf" 2>/dev/null
+  local hz=""; for _ in $(seq 1 30); do hz=$(curl -fsS localhost:18089/healthz 2>/dev/null) && break; sleep 0.5; done; kill "$pf" 2>/dev/null; wait "$pf" 2>/dev/null
   [ "$hz" = ok ] && ok "the Service answers /healthz through a port-forward" || bad "port-forward /healthz"
   quiet $K run privileged --image=busybox --restart=Never --privileged -- true && bad "privileged pod admitted (Pod Security not enforced)" || ok "Pod Security 'restricted' rejects a privileged pod"
 
@@ -522,17 +610,33 @@ section_deploy() {
       && ok "a failing migration stops the deploy, prints the Job's logs, and the old version keeps serving" || { bad "failed-migration handling"; show_log; }
   fi
   cp "$tmp/main.bak" cmd/server/main.go
+
+  # Django + Celery in the same cluster: Postgres and Valkey, then migrate, then web + worker + beat.
+  if command -v uv >/dev/null 2>&1; then
+    local dj="$tmp/k8s-dj" D="kubectl --context k3d-$cluster -n demo-dj"
+    scaffold --framework django --deploy k8s --ci none --name demo-dj "$dj"; cd "$dj" || return
+    cp -R "$p/.tools" .tools; gitinit; quiet uv lock || { bad "uv lock (django)"; show_log; }; commit_all
+    if quiet scripts/k8s.sh deploy; then ok "django deploy: postgres + valkey -> migrate Job -> web, worker, beat"; else bad "django k8s deploy"; show_log; fi
+    $D logs job/demo-dj-migrate 2>/dev/null | grep -q 'identity.0001_initial' && ok "the migrate Job applied the Django migrations to Postgres" || bad "django migrate job"
+    [ "$($D get deploy demo-dj-worker demo-dj-beat -o jsonpath='{.items[*].status.readyReplicas}')" = "1 1" ] && ok "worker and beat are running (beat: one replica)" || bad "worker/beat not ready"
+    $D port-forward svc/demo-dj 18088:80 >/dev/null 2>&1 & local pf2=$!
+    local rz=""; for _ in $(seq 1 30); do rz=$(curl -s -o /dev/null -w '%{http_code}' localhost:18088/readyz 2>/dev/null); [ "$rz" = 200 ] && break; sleep 0.5; done; kill "$pf2" 2>/dev/null; wait "$pf2" 2>/dev/null
+    [ "$rz" = 200 ] && ok "django /readyz is 200 in the cluster (database reachable through the NetworkPolicy)" || bad "django readyz in cluster: $rz"
+    sleep 40
+    [ "$($D get pods -l app.kubernetes.io/component=worker -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}')" = 0 ] \
+      && ok "the worker's liveness probe passes (no restarts)" || bad "worker restarted"
+    cd "$p" || return
+  else skip "django deploy (uv not installed)"; fi
   quiet scripts/k8s.sh down && ok "scripts/k8s.sh down deletes the cluster" || bad "k8s.sh down"
-  trap 'rm -rf "$tmp"' EXIT
   unset KUBECONFIG K3D_CLUSTER
   cd "$here" || return
 }
 
 which="${1:-all}"
 case "$which" in
-  all) section_core; section_security; section_python; section_typescript; section_go; section_rust; section_deploy ;;
-  core|security|python|typescript|go|rust|deploy) "section_$which" ;;
-  *) echo "usage: $0 [all|core|security|python|typescript|go|rust|deploy]"; exit 2 ;;
+  all) section_core; section_security; section_python; section_django; section_flask; section_typescript; section_go; section_rust; section_deploy ;;
+  core|security|python|django|flask|typescript|go|rust|deploy) "section_$which" ;;
+  *) echo "usage: $0 [all|core|security|python|django|flask|typescript|go|rust|deploy]"; exit 2 ;;
 esac
 echo
 if [ "$fails" -eq 0 ]; then echo "SELFTEST PASSED ($skips skipped)"; else echo "SELFTEST FAILED: $fails check(s), $skips skipped"; exit 1; fi

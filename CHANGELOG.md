@@ -4,6 +4,28 @@ Projects record the version they were scaffolded from in `.agentic-standard.json
 warns when a project is behind. To upgrade a project: read the entries since its version, re-run the
 scaffold (it never overwrites) and merge the files it lists as skipped, then update the version stamp.
 
+## 0.6.0
+- **`--framework django|flask` (Python).** A framework is a layer above the language stack: it brings a
+  runnable app that keeps the runtime contract, so the Dockerfile, `--deploy k8s` and the gate work as
+  before. `--addons django` still works and now means `--framework django`.
+- **Django** is a complete service base:
+  - settings per environment (`config/settings/{base,local,dev,test,prod}.py`; prod refuses to start
+    without its required settings) and a custom user model from the first migration;
+  - DRF with an OpenAPI schema and deny-by-default permissions, CORS, Postgres full-text search;
+  - Celery worker and beat on Valkey (the BSD-licensed Redis fork) with a liveness probe that doesn't
+    depend on the broker, and the Django cache on Valkey;
+  - file storage on local disk or S3; gunicorn; health checks that pass Kubernetes probes despite
+    ALLOWED_HOSTS and the HTTPS redirect;
+  - `requirements/{base,development}.txt` generated from `uv.lock` (hashed), checked by the gate;
+  - gate steps for `makemigrations --check` and `check --deploy`; tests on real Postgres;
+  - with `--deploy k8s`: worker and beat Deployments in every environment, Valkey and Postgres locally.
+- **Flask:** app factory, settings from the environment, readiness with Postgres (with the add-on).
+- **Python images** run as a named non-root user (uid 65532).
+- **Postgres image** for compose and the local cluster is now pgvector on Postgres 18.7 (it was
+  Postgres 18.1, six patch releases behind).
+- **Self-test:** new `django` and `flask` sections; `deploy` also deploys Django + Celery to the
+  throwaway cluster. Containers and clusters a run starts are always cleaned up.
+
 ## 0.5.0
 - **Containers on every stack.** Each starter's composition root is now a small standard-library server
   that keeps a runtime contract (`docs/runbooks/runtime.md`): `HOST`/`PORT`, `/healthz` and `/readyz`,

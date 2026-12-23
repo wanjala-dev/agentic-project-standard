@@ -5,7 +5,9 @@
 #   scaffold.sh                              interactive: asks for the essentials
 #   scaffold.sh [options] <dir>
 #     --lang      python | typescript | go | rust | none        (default: python)
-#     --addons    comma list: django, celery (python only), postgres (any)
+#     --framework none | django | flask (python): a runnable app on the framework   (default: none)
+#                 django brings the postgres and celery add-ons, Valkey (Redis-compatible) and gunicorn
+#     --addons    comma list: celery (python only), postgres (any); django = --framework django
 #     --profile   prototype | service | product                 (default: service)
 #     --ci        github | gitlab | buildkite | none            (default: github)
 #     --deploy    none | k8s: Kustomize manifests + a local k3d cluster  (default: none)
@@ -30,7 +32,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 version="$(cat "$here/VERSION" 2>/dev/null || echo 0.0.0)"
 LANGS="python typescript go rust none"
-lang="" addons="" profile="" ci="" deploy="" ddd="" agents="" name="" gomod="" target="" interactive=false
+lang="" framework="" addons="" profile="" ci="" deploy="" ddd="" agents="" name="" gomod="" target="" interactive=false
 ai_attr="none" pyver="3.14" linelen="" json=false dry=false
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -56,6 +58,7 @@ else
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --lang) lang="$2"; shift 2 ;;
+      --framework) framework="$2"; shift 2 ;;
       --addons) addons="$2"; shift 2 ;;
       --profile) profile="$2"; shift 2 ;;
       --ci) ci="$2"; shift 2 ;;
@@ -72,7 +75,7 @@ else
       --dry-run) dry=true; shift ;;
       --interactive) interactive=true; shift ;;
       --version) echo "$version"; exit 0 ;;
-      -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
+      -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
       -*) die "unknown option $1" ;;
       *) [ -z "$target" ] || die "more than one target dir"; target="$1"; shift ;;
     esac
@@ -85,6 +88,7 @@ if [ -z "$target" ] || $interactive; then   # interactive (answers read from std
   ask target  "Directory to create the project in" "./my-service"
   ask lang    "Language" "python" $LANGS
   if [ "$lang" = python ]; then
+    ask framework "Framework" "none" none django flask
     ask addons "Python add-ons (comma list, or 'none')" "none"
   else
     ask addons "Add-ons: postgres, or 'none'" "none"
@@ -97,6 +101,12 @@ if [ -z "$target" ] || $interactive; then   # interactive (answers read from std
   if [ "$lang" = go ]; then ask gomod "Go module path" "example.com/$name"; fi
 fi
 
+framework="${framework:-none}"
+in_list "$framework" none django flask || die "unknown --framework '$framework' (none, django, flask)"
+if [ "$framework" != none ]; then
+  [ -z "$lang" ] || [ "$lang" = python ] || die "--framework $framework needs --lang python"
+  lang=python
+fi
 lang="${lang:-python}"; profile="${profile:-service}"; ci="${ci:-github}"; agents="${agents:-all}"; deploy="${deploy:-none}"
 in_list "$lang" $LANGS || die "unknown --lang '$lang' (choose: $LANGS)"
 in_list "$profile" prototype service product || die "unknown --profile '$profile'"
@@ -119,10 +129,22 @@ addon_list=()
 IFS=',' read -r -a _raw <<<"$addons"
 for a in ${_raw[@]+"${_raw[@]}"}; do
   a="$(echo "$a" | tr -d ' ')"; [ -z "$a" ] && continue
+  if [ "$a" = django ]; then   # kept for compatibility: the django add-on is now the django framework
+    [ "$framework" = flask ] && die "add-on 'django' conflicts with --framework flask"
+    framework=django
+  fi
   [ -d "$here/stacks/python/addons/$a" ] || die "unknown add-on '$a' (django, celery, postgres)"
   if [ "$a" != postgres ] && [ "$lang" != python ]; then die "add-on '$a' needs --lang python"; fi
   addon_list+=("$a")
 done
+
+# Django is a full service: its rules and migration tests (the django add-on), Postgres, and Celery.
+implied=()
+if [ "$framework" = django ]; then
+  for a in django postgres celery; do
+    in_list "$a" ${addon_list[@]+"${addon_list[@]}"} || { addon_list+=("$a"); [ "$a" = django ] || implied+=("$a"); }
+  done
+fi
 
 AGENT_TOOLS="claude codex cursor copilot gemini"
 agent_list=()
@@ -135,14 +157,18 @@ for a in ${_raw[@]+"${_raw[@]}"}; do
 done
 
 # ---- copy ----------------------------------------------------------------------------------
-copied=(); skipped=()
+copied=(); skipped=(); omit=()
 skip_arch=false; [ "$profile" = prototype ] && skip_arch=true
+fwdir="$here/stacks/python/frameworks/$framework"
+# A framework replaces some stack files outright (the stdlib server); they're listed in its omit file.
+if [ "$framework" != none ] && [ -f "$fwdir/omit" ]; then while IFS= read -r l; do [ -n "$l" ] && omit+=("$l"); done < "$fwdir/omit"; fi
 copy_tree() {
   local src="$1"
   [ -d "$src" ] || return 0
   while IFS= read -r -d '' f; do
     local relp="${f#"$src"/}"
     if $skip_arch && [[ "$relp" =~ (^|/)(tests/architecture|internal/architecture|crates/architecture)/ ]]; then continue; fi
+    in_list "$relp" ${omit[@]+"${omit[@]}"} && continue
     copy_file "$f" "$relp"
   done < <(find "$src" -type f ! -name '.DS_Store' ! -path '*/__pycache__/*' ! -path '*/.ruff_cache/*' \
              ! -path '*/.pytest_cache/*' ! -path '*/node_modules/*' ! -path '*/target/*' -print0)
@@ -157,7 +183,14 @@ copy_file() { # copy_file <src> <dest-rel>
   copied+=("$2")
 }
 
-# Stack files first, so a stack's version of a shared file (scripts/check.sh) wins over the common one.
+# Most specific first: the first copy of a path wins. Framework (+ add-on variants), shared WSGI
+# pieces, then the language stack, so a framework's check.sh or Dockerfile beats the stack's, and a
+# stack's beats the common one.
+if [ "$framework" != none ]; then
+  for a in ${addon_list[@]+"${addon_list[@]}"}; do copy_tree "$fwdir/with-$a/files"; done
+  copy_tree "$fwdir/files"
+  copy_tree "$here/stacks/python/frameworks/_wsgi/files"
+fi
 [ "$lang" != none ] && copy_tree "$here/stacks/$lang/files"
 for a in ${addon_list[@]+"${addon_list[@]}"}; do copy_tree "$here/stacks/python/addons/$a/files"; done
 copy_tree "$here/starter/common"
@@ -166,6 +199,7 @@ $ddd && copy_tree "$here/starter/ddd"
 if [ "$deploy" = k8s ]; then
   copy_tree "$here/starter/deploy-k8s"
   in_list postgres ${addon_list[@]+"${addon_list[@]}"} && copy_tree "$here/starter/deploy-k8s-postgres"
+  [ "$framework" = django ] && copy_tree "$here/starter/deploy-k8s-django"
 fi
 for a in ${agent_list[@]+"${agent_list[@]}"}; do [ "$a" != claude ] && copy_tree "$here/starter/agents/$a"; done
 
@@ -179,6 +213,7 @@ for doc in AGENTS.md CLAUDE.md; do copy_file "$here/templates/$doc" "$doc"; done
 for r in "$here"/templates/rules/*.md; do copy_file "$r" ".claude/rules/$(basename "$r")"; done
 [ "$lang" != none ] && copy_file "$here/stacks/$lang/RULES.md" ".claude/rules/$lang.md"
 for a in ${addon_list[@]+"${addon_list[@]}"}; do copy_file "$here/stacks/python/addons/$a/RULES.md" ".claude/rules/$a.md"; done
+[ "$framework" = flask ] && copy_file "$fwdir/RULES.md" ".claude/rules/flask.md"
 copy_file "$here/templates/architecture-summary.md" "docs/architecture/README.md"
 copy_file "$here/templates/adr.md" "docs/adr/template.md"
 $dry || mkdir -p "$target"/docs/{adr,architecture,plans,runbooks,reference}
@@ -192,8 +227,9 @@ case "$lang" in
 esac
 
 was_copied() { in_list "$1" ${copied[@]+"${copied[@]}"}; }
-stack_line="$lang"
-[ "${#addon_list[@]}" -gt 0 ] && stack_line="$lang + $(IFS=,; echo "${addon_list[*]}" | sed 's/,/, /g')"
+stack_line="$lang"; [ "$framework" != none ] && stack_line="$lang/$framework"
+shown=(); for a in ${addon_list[@]+"${addon_list[@]}"}; do [ "$a" = django ] || shown+=("$a"); done
+[ "${#shown[@]}" -gt 0 ] && stack_line="$stack_line + $(IFS=,; echo "${shown[*]}" | sed 's/,/, /g')"
 
 if ! $dry; then
   # Stop-hook command for non-Python stacks.
@@ -214,11 +250,21 @@ if ! $dry; then
   }
   subst pyproject.toml __PROJECT_NAME__ "$name"
   subst package.json __PROJECT_NAME__ "$name"
+  subst config/settings/base.py __PROJECT_NAME__ "$name"
   if [ "$lang" = go ]; then for f in ${copied[@]+"${copied[@]}"}; do case "$f" in *.go|go.mod|.golangci.yml) subst "$f" __GO_MODULE__ "$gomod" ;; esac; done; fi
   for f in ${copied[@]+"${copied[@]}"}; do case "$f" in scripts/container.sh|scripts/k8s.sh|compose.yml|deploy/*.yaml|docs/runbooks/*.md) subst "$f" __K8S_NAME__ "$k8s_name" ;; esac; done
-  # The local overlay pulls in the Postgres component only when the add-on was chosen.
-  if [ "$deploy" = k8s ] && ! in_list postgres ${addon_list[@]+"${addon_list[@]}"}; then
-    drop_lines deploy/k8s/overlays/local/kustomization.yaml 'components'
+  # Overlays list every optional component; keep the ones this project has.
+  if [ "$deploy" = k8s ]; then
+    for o in local prod; do
+      ko="deploy/k8s/overlays/$o/kustomization.yaml"
+      in_list postgres ${addon_list[@]+"${addon_list[@]}"} || drop_lines "$ko" 'components/postgres-local'
+      [ "$framework" = django ] || { drop_lines "$ko" 'components/valkey-local'; drop_lines "$ko" 'components/celery'; drop_lines "$ko" 'components/django'; }
+      if was_copied "$ko" && ! grep -q '\.\./components/' "$target/$ko"; then drop_lines "$ko" '^components:'; fi
+    done
+  fi
+  # Flask + postgres: the readiness check needs the driver.
+  if [ "$framework" = flask ] && in_list postgres ${addon_list[@]+"${addon_list[@]}"} && was_copied pyproject.toml; then
+    sed -i.bak -E 's|^([[:space:]]*)# ("psycopg\[binary\][^"]*",)  \(postgres add-on\)$|\1\2|' "$target/pyproject.toml" && rm -f "$target/pyproject.toml.bak"
   fi
 
   # House preferences.
@@ -266,6 +312,7 @@ if ! $dry; then
   "standard": "agentic-project-standard",
   "version": "$version",
   "lang": "$lang",
+  "framework": "$framework",
   "addons": [$addons_json],
   "profile": "$profile",
   "ci": "$ci",
@@ -284,11 +331,13 @@ fi
 # ---- report --------------------------------------------------------------------------------
 next=("Fill in AGENTS.md (facts only): what this is, commands, invariants. Write ADR 0002 (stack).")
 case "$lang" in
-  python)     next+=("uv lock && scripts/install-tools.sh && scripts/check.sh   (commit uv.lock)")
-              for a in ${addon_list[@]+"${addon_list[@]}"}; do case "$a" in
-                django) next+=("django: uv add django djangorestframework && uv add --dev pytest-django django-stubs") ;;
-                celery) next+=("celery: uv add celery redis   (config: components/shared_platform/celery_config.py)") ;;
-              esac; done ;;
+  python)     case "$framework" in
+                none)   next+=("uv lock && scripts/install-tools.sh && scripts/check.sh   (commit uv.lock)")
+                        in_list celery ${addon_list[@]+"${addon_list[@]}"} && next+=("celery: uv add celery redis   (config: components/shared_platform/celery_config.py)") ;;
+                *)      next+=("uv lock && scripts/requirements.sh && scripts/install-tools.sh && scripts/check.sh   (commit uv.lock and requirements/)") ;;
+              esac
+              [ "$framework" = django ] && next+=("Run it: docker compose up -d --wait && uv run python manage.py migrate && uv run python -m config.main   (worker: uv run python -m config.main worker)")
+              [ "$framework" = flask ] && next+=("Run it: uv run python -m config.main   (http://localhost:8080/healthz)") ;;
   typescript) next+=("npm install && scripts/install-tools.sh && scripts/check.sh   (commit package-lock.json)") ;;
   go)         next+=("scripts/install-tools.sh golangci-lint govulncheck && scripts/check.sh   (module: $gomod)") ;;
   rust)       next+=("scripts/install-tools.sh cargo-deny cargo-llvm-cov && scripts/check.sh") ;;
@@ -318,8 +367,8 @@ esac
 if $json; then
   jstr() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
   jarr() { local out="" x; for x in "$@"; do out="$out${out:+, }\"$(jstr "$x")\""; done; printf '[%s]' "$out"; }
-  printf '{"name": "%s", "version": "%s", "target": "%s", "lang": "%s", "addons": %s, "profile": "%s", "ci": "%s", "deploy": "%s", "ddd": %s, "agents": %s, "dry_run": %s, "copied": %s, "skipped": %s, "next": %s}\n' \
-    "$(jstr "$name")" "$version" "$(jstr "$target")" "$lang" "$(jarr ${addon_list[@]+"${addon_list[@]}"})" "$profile" "$ci" "$deploy" "$ddd" \
+  printf '{"name": "%s", "version": "%s", "target": "%s", "lang": "%s", "framework": "%s", "addons": %s, "profile": "%s", "ci": "%s", "deploy": "%s", "ddd": %s, "agents": %s, "dry_run": %s, "copied": %s, "skipped": %s, "next": %s}\n' \
+    "$(jstr "$name")" "$version" "$(jstr "$target")" "$lang" "$framework" "$(jarr ${addon_list[@]+"${addon_list[@]}"})" "$profile" "$ci" "$deploy" "$ddd" \
     "$(jarr ${agent_list[@]+"${agent_list[@]}"})" "$dry" "$(jarr ${copied[@]+"${copied[@]}"})" "$(jarr ${skipped[@]+"${skipped[@]}"})" "$(jarr "${next[@]}")"
   exit 0
 fi
@@ -327,6 +376,7 @@ fi
 $dry && echo "DRY RUN: nothing written."
 echo "Scaffolded '$name' ($stack_line, $profile, ci: $ci, deploy: $deploy) into $target"
 echo "  copied:  ${#copied[@]} files"
+[ "${#implied[@]}" -gt 0 ] && echo "  added for $framework: ${implied[*]} (a $framework service needs them)"
 if [ "${#skipped[@]}" -gt 0 ]; then
   echo "  SKIPPED (already exist, merge by hand):"
   printf '    %s\n' "${skipped[@]}"

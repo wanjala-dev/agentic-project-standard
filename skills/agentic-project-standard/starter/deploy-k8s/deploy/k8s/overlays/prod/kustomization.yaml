@@ -14,6 +14,8 @@ namespace: __K8S_NAME__
 resources:
   - namespace.yaml
   - ../../base
+components:
+  - ../../components/celery
 images:
   - name: app
     newName: registry.example.com/__K8S_NAME__   # replace with your registry

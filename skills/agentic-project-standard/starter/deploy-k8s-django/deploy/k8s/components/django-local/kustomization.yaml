@@ -1,0 +1,16 @@
+# Django settings for the local cluster. The key below is for a throwaway local cluster only. In
+# production, DJANGO_SECRET_KEY comes from your secret manager into Secret "__K8S_NAME__-secrets", and
+# DJANGO_ALLOWED_HOSTS lists your real hostnames.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+secretGenerator:
+  - name: __K8S_NAME__-secrets
+    behavior: merge
+    literals:
+      - DJANGO_SECRET_KEY=local-cluster-only-not-a-secret-0123456789-abcdefghijklmnop
+configMapGenerator:
+  - name: __K8S_NAME__-config
+    behavior: merge
+    literals:
+      - DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,__K8S_NAME__
+      - DJANGO_SECURE_SSL_REDIRECT=false   # no TLS-terminating proxy in front of a local cluster
