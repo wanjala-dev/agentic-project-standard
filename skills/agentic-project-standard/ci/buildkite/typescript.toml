@@ -1,0 +1,4 @@
+# Buildkite pipeline for TypeScript: it runs scripts/check.sh.
+schema = 1
+description = "Buildkite: TypeScript"
+tree = "."

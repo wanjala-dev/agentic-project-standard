@@ -149,7 +149,7 @@ func TestNewWithTheEngine(t *testing.T) {
 	}
 	if code := run(t.Context(), []string{"new", "--engine", "go", "--lang", "go", filepath.Join(dir, "g")}, env{
 		stdin: strings.NewReader(""), stdout: &out, stderr: &errOut, getenv: func(string) string { return "" },
-	}); code != 1 || !strings.Contains(errOut.String(), "can't scaffold this yet") {
-		t.Errorf("not yet ported: exit %d %q", code, errOut.String())
+	}); code != 0 {
+		t.Errorf("--engine go --lang go: exit %d %q", code, errOut.String())
 	}
 }

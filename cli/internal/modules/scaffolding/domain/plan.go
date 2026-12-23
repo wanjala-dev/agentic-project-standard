@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"sort"
 	"strings"
 )
 
@@ -94,8 +95,16 @@ func (k *Kit) values(base Vars, layers []ActiveLayer) (Vars, error) {
 		if err != nil {
 			return v, fmt.Errorf("value %s: %w", def.Name, err)
 		}
-		if ok {
-			v.Str[def.Name] = def.Value
+		if !ok {
+			continue
+		}
+		v.Str[def.Name] = def.Value
+		if def.File != "" {
+			data, err := fs.ReadFile(k.FS, def.File)
+			if err != nil {
+				return v, fmt.Errorf("value %s: %w", def.Name, err)
+			}
+			v.Str[def.Name] = strings.Replace(strings.TrimSpace(string(data)), def.Strip, "", 1)
 		}
 	}
 	set := map[string]bool{}
@@ -154,26 +163,30 @@ func (p *planner) tree(l ActiveLayer) error {
 		return nil
 	}
 	root := path.Join(l.Path, m.Tree)
+	var srcs []string
 	err := fs.WalkDir(p.k.FS, root, func(src string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return fmt.Errorf("layer %s: %w", l.Path, err)
 		}
-		if d.IsDir() {
-			return nil
+		if !d.IsDir() {
+			srcs = append(srcs, src)
 		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("copying layer %s: %w", l.Path, err)
+	}
+	sort.Strings(srcs) // byte order of the whole path, as LC_ALL=C sort: the same on every filesystem
+	for _, src := range srcs {
 		rel := strings.TrimPrefix(src, root+"/")
 		dest := rel
 		if to, ok := m.Renames[rel]; ok {
 			dest = to
 		}
 		if MatchAny(p.k.Manifest.Ignore, rel) || MatchAny(p.excludes, dest) || MatchAny(p.omit, dest) {
-			return nil
+			continue
 		}
 		p.add(Entry{Dest: dest, Src: src, Layer: l.Path, Mode: mode(m.Executable, rel)})
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("copying layer %s: %w", l.Path, err)
 	}
 	return nil
 }

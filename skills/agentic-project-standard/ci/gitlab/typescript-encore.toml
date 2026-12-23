@@ -1,0 +1,4 @@
+# GitLab CI pipeline for Encore (overrides the TypeScript pipeline): it runs scripts/check.sh.
+schema = 1
+description = "GitLab CI: Encore (overrides the TypeScript pipeline)"
+tree = "."

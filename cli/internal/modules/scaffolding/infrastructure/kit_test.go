@@ -19,17 +19,9 @@ import (
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/modules/scaffolding/domain"
 )
 
-// notPorted lists the layer directories the engine has no manifest for yet. Each later change that
-// ports one removes it here; the test fails if a listed one gains a manifest or an unlisted one lacks it.
-var notPorted = map[string]bool{
-	"stacks/go": true, "stacks/rust": true, "stacks/ruby": true, "stacks/typescript": true,
-	"stacks/ruby/frameworks/rails": true, "stacks/typescript/frameworks/encore": true,
-	"stacks/iac-opentofu": true, "ci/github/iac-opentofu": true,
-	"starter/deploy-k8s-encore": true, "starter/deploy-k8s-rails": true,
-	"ci/github/go": true, "ci/github/rust": true, "ci/github/ruby": true, "ci/github/typescript": true,
-	"ci/gitlab/go": true, "ci/gitlab/rust": true, "ci/gitlab/ruby": true, "ci/gitlab/typescript": true, "ci/gitlab/typescript-encore": true,
-	"ci/buildkite/go": true, "ci/buildkite/rust": true, "ci/buildkite/ruby": true, "ci/buildkite/typescript": true, "ci/buildkite/typescript-encore": true,
-}
+// notPorted lists layer directories the engine has no manifest for yet (none: every layer is described).
+// The test fails if a listed one gains a manifest or an unlisted one lacks it.
+var notPorted = map[string]bool{}
 
 func kitDir(t *testing.T) string {
 	t.Helper()

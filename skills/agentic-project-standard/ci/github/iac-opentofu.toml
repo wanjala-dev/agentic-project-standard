@@ -1,0 +1,4 @@
+# GitHub Actions pipeline for OpenTofu (plan on pull requests, apply on main through environments): it runs scripts/check.sh.
+schema = 1
+description = "GitHub Actions: OpenTofu (plan on pull requests, apply on main through environments)"
+tree = "."

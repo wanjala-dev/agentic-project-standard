@@ -1,0 +1,22 @@
+# --iac opentofu: an infrastructure repo (OpenTofu on AWS): live/<env> roots, modules/, bootstrap/, policy/.
+schema = 1
+description = "Infrastructure as code: OpenTofu on AWS"
+tree = "files"
+executable = ["scripts/*.sh"]
+# No image and no app modules: the common kit's container and module pieces are left out.
+omit = [".dockerignore", "scripts/container.sh", ".claude/commands/new-module.md"]
+files = [{ src = "RULES.md", dest = ".claude/rules/opentofu.md" }]
+
+[values]
+arch_cmd = "scripts/check.sh policy"   # the policy checks (trivy + policy/*.rego) are its architecture tests
+
+# Infrastructure names (S3 buckets, IAM roles, KMS aliases) take the DNS-safe form of the project name.
+[[transform]]
+files = ["**/*.tf"]
+replace = "__PROJECT_NAME__"
+with = "${k8s_name}"
+
+[[transform]]
+files = ["**/*.md"]
+replace = "__PROJECT_NAME__"
+with = "${name}"

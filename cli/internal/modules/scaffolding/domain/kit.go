@@ -50,6 +50,14 @@ func (k *Kit) Check() error {
 		return fmt.Errorf("%s: %w", KitManifestPath, err)
 	}
 	sc := k.Manifest.VarSchema()
+	for _, v := range k.Manifest.Values {
+		if v.File == "" {
+			continue
+		}
+		if _, err := fs.Stat(k.FS, v.File); err != nil {
+			return fmt.Errorf("%s: value %s: file %s is not in the kit", KitManifestPath, v.Name, v.File)
+		}
+	}
 	paths := make([]string, 0, len(k.Layers))
 	for p := range k.Layers {
 		paths = append(paths, p)

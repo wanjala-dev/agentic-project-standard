@@ -1,0 +1,4 @@
+# GitHub Actions pipeline for Rust: it runs scripts/check.sh.
+schema = 1
+description = "GitHub Actions: Rust"
+tree = "."

@@ -1,0 +1,11 @@
+# The Ruby stack (used through Rails): RuboCop, Minitest, Packwerk-free architecture tests over app/modules.
+schema = 1
+description = "Ruby: RuboCop, Minitest, architecture tests for app/modules"
+tree = "files"
+executable = ["scripts/*.sh"]
+files = [{ src = "RULES.md", dest = ".claude/rules/ruby.md" }]
+
+[values]
+public_api = "`app/modules/<module>.rb`"
+arch_tests_dir = "`test/architecture/`"
+arch_cmd = "scripts/check.sh arch"

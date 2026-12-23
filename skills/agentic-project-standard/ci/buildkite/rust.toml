@@ -1,0 +1,4 @@
+# Buildkite pipeline for Rust: it runs scripts/check.sh.
+schema = 1
+description = "Buildkite: Rust"
+tree = "."

@@ -113,6 +113,8 @@ type Value struct {
 	Name  string `toml:"name"`
 	Value string `toml:"value"`
 	When  Cond   `toml:"when"`
+	File  string `toml:"file"`  // read the value from this kit file (trimmed) instead
+	Strip string `toml:"strip"` // and remove the first occurrence of this text from it
 }
 
 // Transform edits files written by this run whose destination path matches Files, when its condition

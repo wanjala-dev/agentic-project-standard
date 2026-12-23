@@ -143,9 +143,8 @@ in_list "$ai_attr" none allowed || die "unknown --ai-attribution '$ai_attr' (non
 [[ "$pyver" =~ ^3\.[0-9]+$ ]] || die "--python must look like 3.14"
 [ -z "$linelen" ] || [[ "$linelen" =~ ^[0-9]+$ ]] || die "--line-length must be a number"
 [ -z "$ddd" ] && { [ "$profile" = product ] && ddd=true || ddd=false; }
-$dry || mkdir -p "$target"
-if [ -d "$target" ]; then target="$(cd "$target" && pwd)"; fi
-name="${name:-$(basename "$target")}"
+# Every choice is checked before anything is written, so a rejected one leaves nothing behind.
+if [ -d "$target" ]; then name="${name:-$(basename "$(cd "$target" && pwd)")}"; else name="${name:-$(basename "$target")}"; fi
 [[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || die "project name '$name' must be lowercase letters, digits, . _ -"
 gomod="${gomod:-example.com/$name}"
 # Name for images, Kubernetes objects and the k3d cluster: DNS-1123 (lowercase, digits, '-'), <= 30 chars.
@@ -155,11 +154,12 @@ addon_list=()
 IFS=',' read -r -a _raw <<<"$addons"
 for a in ${_raw[@]+"${_raw[@]}"}; do
   a="$(echo "$a" | tr -d ' ')"; [ -z "$a" ] && continue
+  in_list "$a" ${addon_list[@]+"${addon_list[@]}"} && continue   # listed twice: once is enough
   if [ "$a" = django ]; then   # kept for compatibility: the django add-on is now the django framework
     [ "$framework" = flask ] && die "add-on 'django' conflicts with --framework flask"
     framework=django
   fi
-  [ -d "$here/stacks/python/addons/$a" ] || die "unknown add-on '$a' (django, celery, ai, postgres)"
+  in_list "$a" django celery ai postgres || die "unknown add-on '$a' (django, celery, ai, postgres)"
   [ "$a" = ai ] && [ "$framework" != django ] && die "add-on 'ai' needs --framework django"
   if [ "$a" != postgres ] && [ "$lang" != python ]; then die "add-on '$a' needs --lang python"; fi
   addon_list+=("$a")
@@ -184,8 +184,11 @@ IFS=',' read -r -a _raw <<<"$agents"
 for a in ${_raw[@]+"${_raw[@]}"}; do
   a="$(echo "$a" | tr -d ' ')"; [ -z "$a" ] && continue
   in_list "$a" $AGENT_TOOLS || die "unknown agent '$a' (choose: $AGENT_TOOLS, all)"
-  agent_list+=("$a")
+  in_list "$a" ${agent_list[@]+"${agent_list[@]}"} || agent_list+=("$a")
 done
+
+$dry || mkdir -p "$target"
+if [ -d "$target" ]; then target="$(cd "$target" && pwd)"; fi
 
 # ---- copy ----------------------------------------------------------------------------------
 copied=(); skipped=(); omit=()
@@ -201,16 +204,19 @@ copy_tree() {
   [ -d "$src" ] || return 0
   while IFS= read -r -d '' f; do
     local relp="${f#"$src"/}"
+    # go:embed (the aps binary carries the kit) skips directories holding a go.mod, so the kit names it go.mod.tmpl.
+    case "$relp" in go.mod.tmpl|*/go.mod.tmpl) relp="${relp%.tmpl}" ;; esac
     if $skip_arch && [[ "$relp" =~ (^|/)(tests/architecture|internal/architecture|crates/architecture)/ ]]; then continue; fi
     in_list "$relp" ${omit[@]+"${omit[@]}"} && continue
     copy_file "$f" "$relp"
   done < <(find "$src" -type f ! -name '.DS_Store' ! -path '*/__pycache__/*' ! -path '*/.ruff_cache/*' \
-             ! -path '*/.pytest_cache/*' ! -path '*/node_modules/*' ! -path '*/target/*' -print0)
+             ! -path '*/.pytest_cache/*' ! -path '*/node_modules/*' ! -path '*/target/*' -print0 | LC_ALL=C sort -z)   # sorted: the same order on every filesystem
 }
 copy_file() { # copy_file <src> <dest-rel>
   local dest="$target/$2"
   if [ -e "$dest" ] || in_list "$2" ${copied[@]+"${copied[@]}"}; then
-    in_list "$2" ${copied[@]+"${copied[@]}"} || skipped+=("$2")   # shadowed by this run's own copy: not a skip
+    # shadowed by this run's own copy: not a skip; and a path two layers provide is listed once
+    in_list "$2" ${copied[@]+"${copied[@]}"} || in_list "$2" ${skipped[@]+"${skipped[@]}"} || skipped+=("$2")
     return
   fi
   if ! $dry; then mkdir -p "$(dirname "$dest")"; cp -p "$1" "$dest"; fi
@@ -248,12 +254,13 @@ if [ "$ci" != none ]; then
   [ "$ci" != github ] && copy_file "$here/ci/renovate/renovate.json" "renovate.json"   # Dependabot is GitHub-only
 fi
 
-for doc in AGENTS.md CLAUDE.md; do copy_file "$here/templates/$doc" "$doc"; done
-for r in "$here"/templates/rules/*.md; do copy_file "$r" ".claude/rules/$(basename "$r")"; done
+# Single files, in the same most-specific-first order as the trees: the stack's rules, then the templates.
+case "$framework" in flask|encore) copy_file "$fwdir/RULES.md" ".claude/rules/$framework.md" ;; esac
 [ "$lang" != none ] && copy_file "$here/stacks/$lang/RULES.md" ".claude/rules/$lang.md"
 [ -n "$iac" ] && copy_file "$iacdir/RULES.md" ".claude/rules/$iac.md"
 for a in ${addon_list[@]+"${addon_list[@]}"}; do copy_file "$here/stacks/python/addons/$a/RULES.md" ".claude/rules/$a.md"; done
-case "$framework" in flask|encore) copy_file "$fwdir/RULES.md" ".claude/rules/$framework.md" ;; esac
+for doc in AGENTS.md CLAUDE.md; do copy_file "$here/templates/$doc" "$doc"; done
+for r in "$here"/templates/rules/*.md; do copy_file "$r" ".claude/rules/$(basename "$r")"; done
 copy_file "$here/templates/architecture-summary.md" "docs/architecture/README.md"
 copy_file "$here/templates/adr.md" "docs/adr/template.md"
 $dry || mkdir -p "$target"/docs/{adr,architecture,plans,runbooks,reference}
@@ -381,7 +388,11 @@ EOF
     copied+=(".agentic-standard.json")
   fi
 
-  chmod +x "$target"/.claude/hooks/*.sh "$target"/scripts/*.sh 2>/dev/null || true
+  # Scripts and hooks this run wrote are executable even from a kit checkout that lost its modes; files the
+  # project already had are its own and stay as they are.
+  for f in ${copied[@]+"${copied[@]}"}; do
+    if [[ "$f" =~ ^(\.claude/hooks|scripts)/[^/]+\.sh$ ]]; then chmod +x "$target/$f"; fi
+  done
   # Only initialize a repo when the target isn't already inside one. A worktree's .git is a file, and a
   # subdirectory of a repo has none at all: `git init` there would re-initialize the shared repository
   # (rewriting core settings in the main repo's .git/config) or nest a second repo inside the first.

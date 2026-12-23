@@ -1,0 +1,4 @@
+# --deploy k8s with Rails: Rails' local settings.
+schema = 1
+description = "Kubernetes + Rails: local Rails settings"
+tree = "."

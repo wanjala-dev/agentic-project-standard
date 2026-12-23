@@ -1,0 +1,16 @@
+# Rails: an API on Postgres, laid out per architecture.md §3 (modules in app/modules).
+schema = 1
+description = "Rails API on Postgres"
+tree = "files"
+executable = ["scripts/*.sh", "bin/*"]
+lang = "ruby"
+implies = [{ addon = "postgres" }]   # the starter stores notes in Postgres
+
+[[requires]]
+when = { lang_not = ["", "ruby"] }
+error = "--framework rails needs --lang ruby"
+
+[[transform]]   # the application's constant: my-api -> MyApi
+files = ["config/application.rb"]
+replace = "__RUBY_APP__"
+with = "${ruby_app}"

@@ -1,0 +1,4 @@
+# Buildkite pipeline for Go: it runs scripts/check.sh.
+schema = 1
+description = "Buildkite: Go"
+tree = "."

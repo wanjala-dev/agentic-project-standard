@@ -313,7 +313,7 @@ func resolve(t *testing.T, k *Kit, args ...string) (*Answers, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Resolve(k, o, func(s string) string { return "/abs/" + s })
+	return Resolve(k, o, func(s string) (string, string) { return "/abs/" + s, s })
 }
 
 func TestResolveAndPlan(t *testing.T) {

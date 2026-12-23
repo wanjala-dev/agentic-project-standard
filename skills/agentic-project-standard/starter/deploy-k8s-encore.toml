@@ -1,0 +1,5 @@
+# --deploy k8s with Encore: the Encore image, its infra config and the migrations job.
+schema = 1
+description = "Kubernetes + Encore: infra config, components, scripts/encore-infra.sh"
+tree = "."
+executable = ["scripts/*.sh"]

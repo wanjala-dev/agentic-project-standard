@@ -140,10 +140,8 @@ func TestScaffoldPromptsOnATerminal(t *testing.T) {
 func TestScaffoldErrors(t *testing.T) {
 	dir := t.TempDir()
 	for args, want := range map[string]string{
-		"--lang go x":         "error: the aps engine can't scaffold this yet: layer stacks/go: not described by a manifest yet\n",
-		"--framework rails x": "error: the aps engine can't scaffold this yet: --framework rails: not described by a manifest yet\n",
-		"--bogus":             "error: unknown option --bogus\n",
-		"":                    "error: no target dir given and no terminal to ask on (see --help)\n",
+		"--bogus": "error: unknown option --bogus\n",
+		"":        "error: no target dir given and no terminal to ask on (see --help)\n",
 	} {
 		r := scaffold(t, &fakeGit{}, dir, "", false, strings.Fields(args)...)
 		if r.code != 1 || r.stderr != want {
@@ -167,6 +165,53 @@ func TestScaffoldErrors(t *testing.T) {
 	}
 	if r := scaffold(t, &fakeGit{}, dir, "", false, "--lang", "none", "afile/sub"); r.code != 1 {
 		t.Errorf("target under a file: %+v", r)
+	}
+}
+
+// partialKit is the embedded kit with some layer manifests removed, as a kit mid-port would be.
+type partialKit struct{ drop []string }
+
+func (p partialKit) Load(dir string) (*domain.Kit, error) {
+	k, err := infrastructure.Kits{}.Load(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range p.drop {
+		delete(k.Layers, l)
+	}
+	return k, nil
+}
+
+func TestScaffoldNotPorted(t *testing.T) {
+	dir := t.TempDir()
+	for args, want := range map[string]string{
+		"--lang go x":         "error: the aps engine can't scaffold this yet: layer stacks/go: not described by a manifest yet\n",
+		"--framework rails x": "error: the aps engine can't scaffold this yet: --framework rails: not described by a manifest yet\n",
+	} {
+		var out, errb bytes.Buffer
+		svc := application.NewService(partialKit{drop: []string{"stacks/go", "stacks/ruby/frameworks/rails"}}, infrastructure.Disk{}, &fakeGit{})
+		code := svc.Scaffold(context.Background(), application.Request{WorkDir: dir, Args: strings.Fields(args), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errb})
+		if code != 1 || errb.String() != want {
+			t.Errorf("%q: exit %d, stderr %q; want %q", args, code, errb.String(), want)
+		}
+	}
+}
+
+func TestScaffoldEveryStack(t *testing.T) {
+	dir := t.TempDir()
+	for _, args := range []string{"--lang go --module example.org/x/y", "--framework rails", "--framework encore --deploy k8s", "--lang rust --line-length 99", "--iac opentofu"} {
+		r := scaffold(t, &fakeGit{}, dir, "", false, append(strings.Fields(args), "--json", "--dry-run", "p")...)
+		if r.code != 0 || !strings.Contains(r.stdout, `"dry_run": true`) {
+			t.Errorf("%s: exit %d %s%s", args, r.code, r.stdout, r.stderr)
+		}
+	}
+	r := scaffold(t, &fakeGit{}, dir, "", false, "--framework", "rails", "--name", "9-lives.api", "r")
+	app, _ := os.ReadFile(filepath.Join(dir, "r", "config", "application.rb")) // #nosec G304 -- the test's own project
+	gomod := scaffold(t, &fakeGit{}, dir, "", false, "--lang", "go", "--module", "example.org/x/y", "g")
+	mod, _ := os.ReadFile(filepath.Join(dir, "g", "go.mod")) // #nosec G304 -- the test's own project
+	if r.code != 0 || gomod.code != 0 || !strings.Contains(string(app), "App9LivesApi") || !strings.HasPrefix(string(mod), "module example.org/x/y\n") ||
+		!strings.Contains(r.stdout, "(commit Gemfile.lock; Ruby 4.") {
+		t.Errorf("rails %q / go.mod %q\n%s", app, mod, r.stdout)
 	}
 }
 

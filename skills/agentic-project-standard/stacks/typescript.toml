@@ -1,0 +1,22 @@
+# The TypeScript stack: Node, ESLint, Prettier, Vitest, dependency-cruiser architecture tests, knip.
+schema = 1
+description = "TypeScript: ESLint, Prettier, Vitest, dependency-cruiser, knip, a node:http server"
+tree = "files"
+executable = ["scripts/*.sh"]
+files = [{ src = "RULES.md", dest = ".claude/rules/typescript.md" }]
+
+[values]
+public_api = "the module's `index.ts`"
+arch_tests_dir = "`tests/architecture/`"
+arch_cmd = "npm run -s test:arch"
+
+[[transform]]   # Encore's package.json has the same placeholder
+files = ["package.json"]
+replace = "__PROJECT_NAME__"
+with = "${name}"
+
+[[transform]]
+files = [".prettierrc.json"]
+when = { line_length_not = "" }
+replace = '"printWidth": 110'
+with = '"printWidth": ${line_length}'

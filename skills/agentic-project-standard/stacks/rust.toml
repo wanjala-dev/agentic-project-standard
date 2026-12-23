@@ -1,0 +1,18 @@
+# The Rust stack: a Cargo workspace of module crates, clippy, rustfmt, cargo-deny, cargo-llvm-cov and an
+# architecture crate.
+schema = 1
+description = "Rust: workspace crates, clippy, rustfmt, cargo-deny, cargo-llvm-cov, architecture crate"
+tree = "files"
+executable = ["scripts/*.sh"]
+files = [{ src = "RULES.md", dest = ".claude/rules/rust.md" }]
+
+[values]
+public_api = "what the module crate's `lib.rs` exports"
+arch_tests_dir = "`crates/architecture/`"
+arch_cmd = "cargo test -q -p architecture"
+
+[[transform]]
+files = ["rustfmt.toml"]
+when = { line_length_not = "" }
+replace = "max_width = 110"
+with = "max_width = ${line_length}"
