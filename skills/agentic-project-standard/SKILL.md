@@ -81,8 +81,10 @@ scaffold.sh --lang go --json --dry-run ./svc  # machine-readable plan, nothing w
 neither is available they say how to get it.) An agent asks the owner for language, add-ons, profile,
 CI system and deploy target (or uses what they already said), then runs the flag form; `--json` gives it the list of
 copied and skipped files and the next steps. The scaffold **never overwrites existing files** (they
-are listed as skipped, to merge by hand), records the choices in `AGENTS.md` and
-`.agentic-standard.json` (with the standard's version), and initializes git on `main` if needed.
+are listed as skipped, to merge by hand) and **never brings back a file the project deleted** (listed as
+left out; `--restore` writes it again). It records the choices in `AGENTS.md` and
+`.agentic-standard.json` (with the standard's version and every file it wrote), and initializes git on
+`main` if needed.
 
 | Option | Choices (default first) |
 |---|---|

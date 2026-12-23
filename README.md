@@ -53,7 +53,7 @@ Run one command, answer a few questions, and get a repo where the rules are **en
 | `…/architecture.md`, `operations.md`, `architecture-tests.md` | The reasoning: module rules and DDD, running it in production, how the tests work |
 | `…/stacks/` | Tested starters for **python** (frameworks **django**, **flask**; add-ons **celery**, **postgres**), **typescript**, **go**, **rust**, and **iac-opentofu** (infrastructure repos) |
 | `…/starter/`, `templates/`, `ci/` | Stack-neutral files: hooks, scripts, `AGENTS.md`, rules, CI for each provider |
-| `scaffold.sh`, `doctor.sh` | Scaffold a project (never overwrites); check any repo against the standard (launchers for `aps`) |
+| `scaffold.sh`, `doctor.sh` | Scaffold a project (never overwrites, never brings back a file you deleted); check any repo against the standard (launchers for `aps`) |
 | `cli/` | `aps`, the Go implementation of scaffolding and doctor, with the kit embedded; it also runs a project's gate |
 | `selftest/run.sh` | Proves the gate passes when clean and that every planted problem is caught |
 

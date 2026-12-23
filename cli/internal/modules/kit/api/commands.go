@@ -44,6 +44,7 @@ func ScaffoldFlags() []ScaffoldFlag {
 		{Name: "line-length", Usage: "formatter line length"},
 		{Name: "json", Bool: true, Usage: "print a machine-readable result on stdout"},
 		{Name: "dry-run", Bool: true, Usage: "show what would be copied or skipped; write nothing"},
+		{Name: "restore", Bool: true, Usage: "also write kit files this project deleted (a re-run leaves them out)"},
 		{Name: "interactive", Bool: true, Usage: "ask on stdin even when not a terminal"},
 	}
 }

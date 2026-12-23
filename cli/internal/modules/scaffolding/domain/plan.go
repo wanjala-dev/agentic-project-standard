@@ -39,12 +39,18 @@ type Plan struct {
 	Layers     []ActiveLayer
 	Entries    []Entry  // files to write, in order
 	Skipped    []string // project paths that already exist and are left alone
+	Deleted    []string // project paths the kit wrote before and the project deleted: left out
+	Kept       []string // generated paths that already exist: the project's own, not a skip
 	Dirs       []string // directories to create even when empty
 	transforms []activeTransform
 }
 
 // Exists reports whether a project path is already taken (by anything, even a dangling symlink).
 type Exists func(rel string) bool
+
+// Deleted reports whether a missing project path is one the project deleted on purpose (the kit wrote it
+// before). nil means none: every missing path is written.
+type Deleted func(rel string) bool
 
 // ActiveLayers returns the layers the answers select, in copy order.
 func (k *Kit) ActiveLayers(a *Answers) ([]ActiveLayer, error) {
@@ -129,8 +135,10 @@ type planner struct {
 	k        *Kit
 	plan     *Plan
 	exists   Exists
+	deleted  Deleted
 	copied   map[string]bool
 	skipped  map[string]bool
+	left     map[string]bool
 	omit     []string
 	excludes []string
 }
@@ -144,9 +152,19 @@ func (p *planner) add(e Entry) {
 			p.skipped[e.Dest] = true
 			p.plan.Skipped = append(p.plan.Skipped, e.Dest)
 		}
+	case p.deleted != nil && p.deleted(e.Dest):
+		p.leaveOut(e.Dest)
 	default:
 		p.copied[e.Dest] = true
 		p.plan.Entries = append(p.plan.Entries, e)
+	}
+}
+
+// leaveOut records a path the project deleted, once.
+func (p *planner) leaveOut(dest string) {
+	if !p.left[dest] {
+		p.left[dest] = true
+		p.plan.Deleted = append(p.plan.Deleted, dest)
 	}
 }
 
@@ -214,8 +232,9 @@ func (p *planner) files(l ActiveLayer) error {
 // Plan decides what scaffolding these answers writes. Layers are copied most specific first and the
 // first copy of a path wins: every layer's tree in order, then every layer's single files, then the
 // generated files (not in a dry run). A path that already exists is never written; it is listed in
-// Skipped, once.
-func (k *Kit) Plan(a *Answers, exists Exists) (*Plan, error) {
+// Skipped, once. A missing path the project deleted (deleted says so) isn't written either; it is listed
+// in Deleted, once.
+func (k *Kit) Plan(a *Answers, exists Exists, deleted Deleted) (*Plan, error) {
 	layers, err := k.ActiveLayers(a)
 	if err != nil {
 		return nil, err
@@ -225,7 +244,7 @@ func (k *Kit) Plan(a *Answers, exists Exists) (*Plan, error) {
 		return nil, err
 	}
 	plan := &Plan{Answers: a, Vars: vars, Layers: layers}
-	p := &planner{k: k, plan: plan, exists: exists, copied: map[string]bool{}, skipped: map[string]bool{}}
+	p := &planner{k: k, plan: plan, exists: exists, deleted: deleted, copied: map[string]bool{}, skipped: map[string]bool{}, left: map[string]bool{}}
 	for _, e := range k.Manifest.Excludes {
 		ok, err := e.When.Eval(vars)
 		if err != nil {
@@ -265,8 +284,16 @@ func (k *Kit) Plan(a *Answers, exists Exists) (*Plan, error) {
 		if err != nil {
 			return nil, fmt.Errorf("generate %s: %w", g.Path, err)
 		}
-		if !ok || p.copied[g.Path] || exists(g.Path) {
-			continue // an existing generated file is the project's own: left alone, not a skip
+		if !ok || p.copied[g.Path] {
+			continue
+		}
+		if exists(g.Path) {
+			plan.Kept = append(plan.Kept, g.Path) // the project's own: left alone, not a skip
+			continue
+		}
+		if deleted != nil && deleted(g.Path) {
+			p.leaveOut(g.Path)
+			continue
 		}
 		content, err := Interpolate(g.Content, vars, nil)
 		if err != nil {
@@ -288,6 +315,15 @@ func mergeVars(plan, layer Vars) Vars {
 		}
 	}
 	return out
+}
+
+// Paths returns every project path the kit has a file for in this plan, whatever happens to it: written,
+// skipped, left out or kept. They are the paths the stamp records.
+func (p *Plan) Paths() []string {
+	out := p.Copied()
+	out = append(out, p.Skipped...)
+	out = append(out, p.Deleted...)
+	return append(out, p.Kept...)
 }
 
 // Copied returns the project paths the plan writes, in order.

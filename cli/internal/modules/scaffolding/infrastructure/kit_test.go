@@ -6,6 +6,7 @@ import (
 	"context"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -296,5 +297,94 @@ func TestDiskAndGit(t *testing.T) {
 	}
 	if err := g.Init(ctx, filepath.Join(dir, "missing", "deeper")); err == nil {
 		t.Error("git init in a missing directory: want an error")
+	}
+}
+
+func TestDiskReplace(t *testing.T) {
+	d, dir := Disk{}, t.TempDir()
+	target := filepath.Join(dir, "target")
+	if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "stamp")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Replace(link, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := d.ReadFile(link); string(b) != "new" {
+		t.Errorf("replaced: %q", b)
+	}
+	if b, _ := d.ReadFile(target); string(b) != "keep" {
+		t.Errorf("Replace wrote through a symlink: %q", b)
+	}
+	if st, _ := os.Lstat(link); st.Mode()&fs.ModeSymlink != 0 || st.Mode().Perm() != 0o644 {
+		t.Errorf("mode %v", st.Mode())
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 2 {
+		t.Errorf("a temporary file was left: %v", ents)
+	}
+	if _, err := d.ReadFile(filepath.Join(dir, "missing")); err == nil {
+		t.Error("ReadFile of a missing file: want an error")
+	}
+	if err := d.Replace(filepath.Join(dir, "no", "dir"), nil, 0o644); err == nil {
+		t.Error("Replace into a missing directory: want an error")
+	}
+}
+
+func TestGitDeletedSince(t *testing.T) {
+	ctx, g := context.Background(), Git{}
+	repo := t.TempDir()
+	if _, ok := g.TopLevel(ctx, repo); ok {
+		t.Skip("the temp directory is inside a git work tree")
+	}
+	if len(g.DeletedSince(ctx, repo, ".agentic-standard.json")) != 0 {
+		t.Error("not a repository: want nothing")
+	}
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...) // #nosec G204 -- the test's own arguments
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	write := func(rel string) {
+		t.Helper()
+		p := filepath.Join(repo, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(rel), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("init", "-q", "-b", "main")
+	// Before the project was stamped: a deletion that isn't the kit's business.
+	write("svc/old.txt")
+	run("add", "-A")
+	run("commit", "-qm", "1")
+	run("rm", "-q", "svc/old.txt")
+	run("commit", "-qm", "2")
+	if len(g.DeletedSince(ctx, filepath.Join(repo, "svc"), ".agentic-standard.json")) != 0 {
+		t.Error("no stamp in history: want nothing")
+	}
+	// Scaffolded into svc/, then a file deleted and one moved.
+	for _, f := range []string{"svc/.agentic-standard.json", "svc/a.txt", "svc/docs/b.md", "svc/c.txt", "other/x.txt"} {
+		write(f)
+	}
+	run("add", "-A")
+	run("commit", "-qm", "3")
+	run("rm", "-q", "svc/docs/b.md", "other/x.txt")
+	run("mv", "svc/c.txt", "svc/d.txt")
+	run("commit", "-qm", "4")
+	got := g.DeletedSince(ctx, filepath.Join(repo, "svc"), ".agentic-standard.json")
+	var names []string
+	for n := range got {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	if strings.Join(names, ",") != "c.txt,docs/b.md" {
+		t.Errorf("deleted since the stamp, relative to the project: %v", names)
 	}
 }

@@ -52,6 +52,7 @@ type Options struct {
 	LineLength    string
 	JSON          bool
 	DryRun        bool
+	Restore       bool // also write the kit files the project deleted
 	Interactive   bool
 	ShowVersion   bool
 	ShowHelp      bool
@@ -78,6 +79,7 @@ type Answers struct {
 	Python        string
 	LineLength    string
 	DryRun        bool
+	Restore       bool
 	JSON          bool
 }
 
@@ -219,7 +221,7 @@ func optionMaps(o *Options) (map[string]*string, map[string]*bool) {
 		"--ai-attribution": &o.AIAttribution, "--python": &o.Python, "--line-length": &o.LineLength,
 	}
 	flags := map[string]*bool{
-		"--no-ai": &o.NoAI, "--json": &o.JSON, "--dry-run": &o.DryRun, "--interactive": &o.Interactive,
+		"--no-ai": &o.NoAI, "--json": &o.JSON, "--dry-run": &o.DryRun, "--restore": &o.Restore, "--interactive": &o.Interactive,
 		"--version": &o.ShowVersion, "-h": &o.ShowHelp, "--help": &o.ShowHelp,
 	}
 	return str, flags

@@ -111,7 +111,7 @@ func (r *resolver) rules(phase string, extra []Rule, kv ...string) error {
 func Resolve(k *Kit, o Options, target func(string) (resolved, base string)) (*Answers, error) {
 	r := &resolver{k: k, o: o}
 	a := &r.a
-	a.Lang, a.Framework, a.NoAI, a.DryRun, a.JSON = o.Lang, o.Framework, o.NoAI, o.DryRun, o.JSON
+	a.Lang, a.Framework, a.NoAI, a.DryRun, a.Restore, a.JSON = o.Lang, o.Framework, o.NoAI, o.DryRun, o.Restore, o.JSON
 	a.Addons, a.Agents, a.IAC, a.CI = []string{}, []string{}, "none", o.CI
 	ddd := o.DDD
 
