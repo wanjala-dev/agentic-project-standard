@@ -1,0 +1,13 @@
+# Git hooks for humans (agents get the same checks from .claude/hooks). Enabled by scripts/install-tools.sh.
+# pre-commit is fast (formatting + staged secrets); pre-push runs the whole gate CI runs.
+pre-commit:
+  parallel: true
+  commands:
+    secrets:
+      run: scripts/security.sh --staged
+    format:
+      run: scripts/check.sh format
+pre-push:
+  commands:
+    check:
+      run: scripts/check.sh

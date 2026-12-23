@@ -17,6 +17,7 @@ export PATH="$PWD/.tools/bin:$PATH"
 IMAGE="${IMAGE:-__K8S_NAME__:dev}"
 MIGRATE_IMAGE="${MIGRATE_IMAGE:-${IMAGE%:*}-migrate:${IMAGE##*:}}"   # Encore apps: the migrations image
 export DISABLE_ENCORE_TELEMETRY=1
+export TRIVY_DISABLE_TELEMETRY=true   # trivy sends anonymous usage data to Aqua unless told not to
 SEVERITY="${TRIVY_SEVERITY:-HIGH,CRITICAL}"
 need() { command -v "$1" >/dev/null 2>&1 || { echo "container: '$1' not found. Run scripts/install-tools.sh ${2:-$1}" >&2; exit 2; }; }
 

@@ -5,6 +5,9 @@
 #   scaffold.sh                              interactive: asks for the essentials
 #   scaffold.sh [options] <dir>
 #     --lang      python | typescript | go | rust | ruby | none (default: python; ruby means Rails)
+#     --iac       opentofu: an infrastructure repo instead of an app (OpenTofu on AWS: live/<env> roots,
+#                 modules/, bootstrap/, policy/). Not combinable with --lang, --framework, --deploy or
+#                 --addons; CI is github or none. No Dockerfile, runtime contract or DDD docs.
 #     --framework none | django | flask (python) | encore (typescript) | rails (ruby): a runnable app
 #                 django brings the postgres and celery add-ons, Valkey (Redis-compatible) and gunicorn;
 #                 encore is Encore v2, self-hosted (never Encore Cloud), with Express and Postgres;
@@ -29,12 +32,15 @@
 #     --interactive  ask on stdin even when not a terminal (for scripted answers)
 #   Every language stack gets a Dockerfile and the runtime contract (docs/runbooks/runtime.md).
 #   scaffold.sh <dir> <python|common> [name]                    legacy form (common = --lang none)
+# (end of help)
 set -euo pipefail
 # Portable to macOS bash 3.2: empty arrays are expanded as ${a[@]+"${a[@]}"} under set -u.
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 version="$(cat "$here/VERSION" 2>/dev/null || echo 0.0.0)"
 LANGS="python typescript go rust ruby none"
+IACS="opentofu"
+iac="" iac_conflicts=()
 no_ai=false lang="" framework="" addons="" profile="" ci="" deploy="" ddd="" agents="" name="" gomod="" target="" interactive=false
 ai_attr="none" pyver="3.14" linelen="" json=false dry=false
 
@@ -60,18 +66,19 @@ if [ "$#" -ge 2 ] && [ "${1#-}" = "$1" ] && in_list "$2" python common; then   #
 else
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --lang) lang="$2"; shift 2 ;;
-      --no-ai) no_ai=true; shift ;;
-      --framework) framework="$2"; shift 2 ;;
-      --addons) addons="$2"; shift 2 ;;
+      --lang) lang="$2"; iac_conflicts+=(--lang); shift 2 ;;
+      --iac) iac="$2"; shift 2 ;;
+      --no-ai) no_ai=true; iac_conflicts+=(--no-ai); shift ;;
+      --framework) framework="$2"; iac_conflicts+=(--framework); shift 2 ;;
+      --addons) addons="$2"; iac_conflicts+=(--addons); shift 2 ;;
       --profile) profile="$2"; shift 2 ;;
       --ci) ci="$2"; shift 2 ;;
-      --deploy) deploy="$2"; shift 2 ;;
-      --ddd) ddd=true; shift ;;
+      --deploy) deploy="$2"; iac_conflicts+=(--deploy); shift 2 ;;
+      --ddd) ddd=true; iac_conflicts+=(--ddd); shift ;;
       --no-ddd) ddd=false; shift ;;
       --agents) agents="$2"; shift 2 ;;
       --name) name="$2"; shift 2 ;;
-      --module) gomod="$2"; shift 2 ;;
+      --module) gomod="$2"; iac_conflicts+=(--module); shift 2 ;;
       --ai-attribution) ai_attr="$2"; shift 2 ;;
       --python) pyver="$2"; shift 2 ;;
       --line-length) linelen="$2"; shift 2 ;;
@@ -79,7 +86,7 @@ else
       --dry-run) dry=true; shift ;;
       --interactive) interactive=true; shift ;;
       --version) echo "$version"; exit 0 ;;
-      -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
+      -h|--help) sed -n '2,/^# (end of help)/p' "$0" | sed '$d'; exit 0 ;;
       -*) die "unknown option $1" ;;
       *) [ -z "$target" ] || die "more than one target dir"; target="$1"; shift ;;
     esac
@@ -90,8 +97,10 @@ if [ -z "$target" ] || $interactive; then   # interactive (answers read from std
   $interactive || [ -t 0 ] || die "no target dir given and no terminal to ask on (see --help)"
   echo "agentic-project-standard $version: new project"
   ask target  "Directory to create the project in" "./my-service"
-  ask lang    "Language" "python" $LANGS
-  if [ "$lang" = python ]; then
+  ask lang    "Language, or opentofu for an infrastructure repo" "python" $LANGS $IACS
+  if in_list "$lang" $IACS; then
+    iac="$lang"; lang=""
+  elif [ "$lang" = python ]; then
     ask framework "Framework" "none" none django flask
     ask addons "Python add-ons (comma list, or 'none')" "none"
   else
@@ -101,12 +110,20 @@ if [ -z "$target" ] || $interactive; then   # interactive (answers read from std
   fi
   [ "$addons" = none ] && addons=""
   ask profile "Profile" "service" prototype service product
-  ask ci      "CI system" "github" github gitlab buildkite none
-  if [ "$lang" != none ]; then ask deploy "Deploy target" "none" none k8s; fi
+  if [ -n "$iac" ]; then ask ci "CI system" "github" github none
+  else ask ci "CI system" "github" github gitlab buildkite none; fi
+  if [ -z "$iac" ] && [ "$lang" != none ]; then ask deploy "Deploy target" "none" none k8s; fi
   ask name    "Project name" "$(basename "$target")"
   if [ "$lang" = go ]; then ask gomod "Go module path" "example.com/$name"; fi
 fi
 
+# Infrastructure as code is a project type of its own: none of the application options apply.
+if [ -n "$iac" ]; then
+  in_list "$iac" $IACS || die "unknown --iac '$iac' (choose: $IACS)"
+  [ "${#iac_conflicts[@]}" -eq 0 ] || die "--iac $iac is a project type of its own and can't be combined with ${iac_conflicts[*]} (an infrastructure repo has no language stack, framework, add-ons, deploy target or DDD docs)"
+  in_list "${ci:-github}" github none || die "--iac $iac supports --ci github or none for now (GitLab and Buildkite pipelines are planned)"
+  lang=none framework=none deploy=none ddd=false
+fi
 [ "$lang" = ruby ] && [ -z "$framework" ] && framework=rails   # Ruby is supported through Rails
 framework="${framework:-none}"
 in_list "$framework" none django flask encore rails || die "unknown --framework '$framework' (none, django, flask, encore, rails)"
@@ -176,6 +193,9 @@ skip_arch=false; [ "$profile" = prototype ] && skip_arch=true
 fwdir="$here/stacks/$lang/frameworks/$framework"
 # A framework replaces some stack files outright (the stdlib server); they're listed in its omit file.
 if [ "$framework" != none ] && [ -f "$fwdir/omit" ]; then while IFS= read -r l; do [ -n "$l" ] && omit+=("$l"); done < "$fwdir/omit"; fi
+iacdir="$here/stacks/iac-$iac"
+# An infrastructure repo has no image and no app modules: the common kit's container and module pieces are left out.
+if [ -n "$iac" ] && [ -f "$iacdir/omit" ]; then while IFS= read -r l; do [ -n "$l" ] && omit+=("$l"); done < "$iacdir/omit"; fi
 copy_tree() {
   local src="$1"
   [ -d "$src" ] || return 0
@@ -206,6 +226,7 @@ if [ "$framework" != none ]; then
   [ "$lang" = python ] && copy_tree "$here/stacks/python/frameworks/_wsgi/files"
 fi
 [ "$lang" != none ] && copy_tree "$here/stacks/$lang/files"
+[ -n "$iac" ] && copy_tree "$iacdir/files"
 for a in ${addon_list[@]+"${addon_list[@]}"}; do copy_tree "$here/stacks/python/addons/$a/files"; done
 copy_tree "$here/starter/common"
 $ddd && copy_tree "$here/starter/ddd"
@@ -223,13 +244,14 @@ for a in ${agent_list[@]+"${agent_list[@]}"}; do [ "$a" != claude ] && copy_tree
 if [ "$ci" != none ]; then
   # A framework can override the language's pipeline (ci/<ci>/<lang>-<framework>/); copied first, so it wins.
   [ "$framework" != none ] && [ -d "$here/ci/$ci/$lang-$framework" ] && copy_tree "$here/ci/$ci/$lang-$framework"
-  copy_tree "$here/ci/$ci/$lang"
+  if [ -n "$iac" ]; then copy_tree "$here/ci/$ci/iac-$iac"; else copy_tree "$here/ci/$ci/$lang"; fi
   [ "$ci" != github ] && copy_file "$here/ci/renovate/renovate.json" "renovate.json"   # Dependabot is GitHub-only
 fi
 
 for doc in AGENTS.md CLAUDE.md; do copy_file "$here/templates/$doc" "$doc"; done
 for r in "$here"/templates/rules/*.md; do copy_file "$r" ".claude/rules/$(basename "$r")"; done
 [ "$lang" != none ] && copy_file "$here/stacks/$lang/RULES.md" ".claude/rules/$lang.md"
+[ -n "$iac" ] && copy_file "$iacdir/RULES.md" ".claude/rules/$iac.md"
 for a in ${addon_list[@]+"${addon_list[@]}"}; do copy_file "$here/stacks/python/addons/$a/RULES.md" ".claude/rules/$a.md"; done
 case "$framework" in flask|encore) copy_file "$fwdir/RULES.md" ".claude/rules/$framework.md" ;; esac
 copy_file "$here/templates/architecture-summary.md" "docs/architecture/README.md"
@@ -244,9 +266,12 @@ case "$lang" in
   ruby)       arch_cmd="scripts/check.sh arch";               arch_dir='`test/architecture/`';     public_api='`app/modules/<module>.rb`' ;;
   *)          arch_cmd="";                                    arch_dir="your architecture tests";  public_api="its public API" ;;
 esac
+# For infrastructure, the policy checks (trivy + policy/*.rego) are the architecture tests.
+[ -n "$iac" ] && arch_cmd="scripts/check.sh policy"
 
 was_copied() { in_list "$1" ${copied[@]+"${copied[@]}"}; }
 stack_line="$lang"; [ "$framework" != none ] && stack_line="$lang/$framework"
+[ -n "$iac" ] && stack_line="iac/$iac on AWS"
 shown=(); for a in ${addon_list[@]+"${addon_list[@]}"}; do [ "$a" = django ] || shown+=("$a"); done
 [ "${#shown[@]}" -gt 0 ] && stack_line="$stack_line + $(IFS=,; echo "${shown[*]}" | sed 's/,/, /g')"
 
@@ -278,6 +303,8 @@ if ! $dry; then
     subst config/application.rb __RUBY_APP__ "$rb_app"
   fi
   if [ "$lang" = go ]; then for f in ${copied[@]+"${copied[@]}"}; do case "$f" in *.go|go.mod|.golangci.yml) subst "$f" __GO_MODULE__ "$gomod" ;; esac; done; fi
+  # Infrastructure names (S3 buckets, IAM roles, KMS aliases) take the DNS-safe form of the project name.
+  if [ -n "$iac" ]; then for f in ${copied[@]+"${copied[@]}"}; do case "$f" in *.tf) subst "$f" __PROJECT_NAME__ "$k8s_name" ;; *.md) subst "$f" __PROJECT_NAME__ "$name" ;; esac; done; fi
   for f in ${copied[@]+"${copied[@]}"}; do case "$f" in scripts/container.sh|scripts/k8s.sh|scripts/encore-infra.sh|compose.yml|deploy/*.yaml|deploy/*.json|docs/runbooks/*.md) subst "$f" __K8S_NAME__ "$k8s_name" ;; esac; done
   # Overlays list every optional component; keep the ones this project has.
   if [ "$deploy" = k8s ]; then
@@ -342,6 +369,7 @@ if ! $dry; then
   "version": "$version",
   "lang": "$lang",
   "framework": "$framework",
+  "iac": "${iac:-none}",
   "addons": [$addons_json],
   "profile": "$profile",
   "ci": "$ci",
@@ -385,7 +413,13 @@ case "$lang" in
   rust)       next+=("scripts/install-tools.sh cargo-deny cargo-llvm-cov && scripts/check.sh") ;;
   ruby)       next+=("bundle lock --add-platform x86_64-linux aarch64-linux && bundle install && scripts/install-tools.sh   (commit Gemfile.lock; Ruby $(cat "$here/stacks/ruby/files/.ruby-version" | sed 's/ruby-//'))")
               next+=("docker compose up -d --wait && bin/rails db:prepare && scripts/check.sh   (tests and the schema check need Postgres; .env.example)") ;;
-  none)       next+=("scripts/install-tools.sh, then add your stack's steps to scripts/check.sh") ;;
+  none)       if [ -n "$iac" ]; then
+                next+=("Set the account IDs, region and repository in live/*/env.tf and bootstrap/env.tf (the only files where an account ID may appear)")
+                next+=("scripts/install-tools.sh && scripts/check.sh   (installs the pinned tofu; the gate needs no AWS credentials)")
+                next+=("Bootstrap the state bucket, KMS key and GitHub OIDC roles once, by hand: docs/runbooks/bootstrap.md")
+              else
+                next+=("scripts/install-tools.sh, then add your stack's steps to scripts/check.sh")
+              fi ;;
 esac
 if [ "$lang" != none ]; then
   if [ "$framework" = encore ]; then
@@ -405,6 +439,7 @@ if [ -n "$linelen" ]; then case "$lang" in
   typescript) next+=("You changed the line length: reformat once with 'npm run format:write' before the first check.") ;;
   rust)       next+=("You changed the line length: reformat once with 'cargo fmt --all' before the first check.") ;;
 esac; fi
+[ -n "$iac" ] && [ "$ci" = github ] && next+=("On GitHub: create environments dev and prod (prod with required reviewers) and set the repository variables AWS_PLAN_ROLE_ARN, AWS_APPLY_ROLE_ARN and AWS_REGION (docs/runbooks/plan-apply.md)")
 case "$ci" in
   github)    next+=("On GitHub: turn on secret scanning + push protection and Dependabot alerts; protect main (require the Check job).") ;;
   gitlab)    next+=("On GitLab: protect main, require the pipeline to pass, and enable the Renovate bot (renovate.json).") ;;
@@ -415,8 +450,8 @@ esac
 if $json; then
   jstr() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
   jarr() { local out="" x; for x in "$@"; do out="$out${out:+, }\"$(jstr "$x")\""; done; printf '[%s]' "$out"; }
-  printf '{"name": "%s", "version": "%s", "target": "%s", "lang": "%s", "framework": "%s", "addons": %s, "profile": "%s", "ci": "%s", "deploy": "%s", "ddd": %s, "agents": %s, "dry_run": %s, "git": "%s", "copied": %s, "skipped": %s, "next": %s}\n' \
-    "$(jstr "$name")" "$version" "$(jstr "$target")" "$lang" "$framework" "$(jarr ${addon_list[@]+"${addon_list[@]}"})" "$profile" "$ci" "$deploy" "$ddd" \
+  printf '{"name": "%s", "version": "%s", "target": "%s", "lang": "%s", "framework": "%s", "iac": "%s", "addons": %s, "profile": "%s", "ci": "%s", "deploy": "%s", "ddd": %s, "agents": %s, "dry_run": %s, "git": "%s", "copied": %s, "skipped": %s, "next": %s}\n' \
+    "$(jstr "$name")" "$version" "$(jstr "$target")" "$lang" "$framework" "${iac:-none}" "$(jarr ${addon_list[@]+"${addon_list[@]}"})" "$profile" "$ci" "$deploy" "$ddd" \
     "$(jarr ${agent_list[@]+"${agent_list[@]}"})" "$dry" "$(jstr "${git_note:-}")" "$(jarr ${copied[@]+"${copied[@]}"})" "$(jarr ${skipped[@]+"${skipped[@]}"})" "$(jarr "${next[@]}")"
   exit 0
 fi

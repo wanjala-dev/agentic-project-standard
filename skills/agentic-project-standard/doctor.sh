@@ -27,24 +27,29 @@ add() { ids+=("$1"); statuses+=("$2"); details+=("$3"); fixes+=("${4:-}"); }
 stamp_get() { sed -nE "s/.*\"$1\": *\"?([^\",]*)\"?,?.*/\1/p" .agentic-standard.json 2>/dev/null | head -1; }
 
 # ---- what kind of project is this? -------------------------------------------------------
-scaffolded=false; lang=""; profile="service"; ci=""; project_version=""
+scaffolded=false; lang=""; profile="service"; ci=""; project_version=""; iac=""
 if [ -f .agentic-standard.json ]; then
   scaffolded=true
-  lang=$(stamp_get lang); profile=$(stamp_get profile); ci=$(stamp_get ci); project_version=$(stamp_get version)
+  lang=$(stamp_get lang); profile=$(stamp_get profile); ci=$(stamp_get ci); project_version=$(stamp_get version); iac=$(stamp_get iac)
 fi
+[ "$iac" = none ] && iac=""
+# An OpenTofu repo that wasn't scaffolded: roots with committed provider lock files and no app manifest.
+if [ -z "$iac" ] && { [ -z "$lang" ] || [ "$lang" = none ]; } && [ ! -f pyproject.toml ] && [ ! -f package.json ] && [ ! -f go.mod ] \
+  && [ ! -f Cargo.toml ] && [ ! -f Gemfile ] && ls .terraform.lock.hcl live/*/.terraform.lock.hcl >/dev/null 2>&1; then iac=opentofu; fi
 if [ -z "$lang" ] || [ "$lang" = none ]; then
   if [ -f pyproject.toml ]; then lang=python; elif [ -f package.json ]; then lang=typescript
   elif [ -f go.mod ]; then lang=go; elif [ -f Cargo.toml ]; then lang=rust; elif [ -f Gemfile ]; then lang=ruby; else lang="${lang:-none}"; fi
 fi
 scaffold_cmd="scaffold.sh --lang $lang ."
+[ -n "$iac" ] && scaffold_cmd="scaffold.sh --iac $iac ."
 
 if $scaffolded; then
-  add stamp pass "scaffolded from the standard v$project_version ($lang, $profile)"
+  add stamp pass "scaffolded from the standard v$project_version (${iac:+iac/}${iac:-$lang}, $profile)"
   if [ "$project_version" = "$kit_version" ]; then add version pass "up to date with the standard (v$kit_version)"
   else add version warn "scaffolded from v$project_version; the standard is now v$kit_version" \
     "Read the changelog, then re-run '$scaffold_cmd' (it never overwrites) and merge the files it lists as skipped. Update \"version\" in .agentic-standard.json when done."; fi
 else
-  add stamp warn "not scaffolded from the standard (no .agentic-standard.json); detected language: $lang" \
+  add stamp warn "not scaffolded from the standard (no .agentic-standard.json); detected: ${iac:+iac/}${iac:-$lang}" \
     "Run '$scaffold_cmd' in this repo. It only adds missing files and lists existing ones to merge by hand."
 fi
 
@@ -98,6 +103,9 @@ nonexec=$(find .claude/hooks -name '*.sh' ! -name '_lib.sh' ! -perm -u+x 2>/dev/
 
 # ---- architecture ------------------------------------------------------------------------
 if [ "$profile" = prototype ]; then add arch-tests skip "prototype profile: architecture tests not required"
+elif [ -n "$iac" ]; then   # for infrastructure, the policy checks are the architecture tests
+  if ls policy/*.rego >/dev/null 2>&1; then add arch-tests pass "policy checks are present (policy/*.rego, run by scripts/check.sh policy)"
+  else add arch-tests fail "no policy checks (policy/*.rego)" "Run '$scaffold_cmd' to add the standard's Rego checks, then fix what they report."; fi
 else
   case "$lang" in
     python|typescript) adir=tests/architecture ;; go) adir=internal/architecture ;; rust) adir=crates/architecture ;;
@@ -112,7 +120,17 @@ fi
 case "$lang" in
   python) lock=uv.lock ;; typescript) lock=package-lock.json ;; rust) lock=Cargo.lock ;; ruby) lock=Gemfile.lock ;; *) lock="" ;;
 esac
-if [ -n "$lock" ]; then
+if [ -n "$iac" ]; then   # every root commits its provider lock file; modules don't
+  roots=""; for d in live/*/ bootstrap/ ./; do ls "$d"*.tf >/dev/null 2>&1 && grep -lqs 'backend "' "$d"*.tf && roots="$roots ${d%/}"; done
+  missing_locks=""; for d in $roots; do
+    f="$d/.terraform.lock.hcl"; f="${f#./}"
+    if [ ! -f "$f" ]; then missing_locks="$missing_locks $f (missing)"
+    elif git rev-parse --git-dir >/dev/null 2>&1 && ! git ls-files --error-unmatch "$f" >/dev/null 2>&1; then missing_locks="$missing_locks $f (not committed)"; fi
+  done
+  if [ -z "$roots" ]; then add lockfile warn "no OpenTofu roots with a backend found" "Each root (live/<env>/) needs a backend block and a committed .terraform.lock.hcl."
+  elif [ -n "$missing_locks" ]; then add lockfile fail "provider lock files:$missing_locks" "Run 'tofu -chdir=<root> providers lock -platform=linux_amd64 -platform=linux_arm64 -platform=darwin_arm64 -platform=darwin_amd64' and commit the file."
+  else add lockfile pass "every root commits .terraform.lock.hcl (scripts/check.sh lockfile checks the platforms)"; fi
+elif [ -n "$lock" ]; then
   alt=""; [ "$lang" = typescript ] && { [ -f pnpm-lock.yaml ] && alt=pnpm-lock.yaml; [ -f yarn.lock ] && alt=yarn.lock; }
   [ "$lang" = python ] && { [ -f poetry.lock ] && alt=poetry.lock; }
   if [ -f "$lock" ] || [ -n "$alt" ]; then
@@ -172,8 +190,8 @@ for s in "${statuses[@]}"; do case "$s" in pass) pass=$((pass+1));; fail) fail=$
 
 if $json; then
   jstr() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\n'; }
-  printf '{"standard_version": "%s", "project_version": "%s", "scaffolded": %s, "lang": "%s", "profile": "%s", "summary": {"pass": %d, "fail": %d, "warn": %d, "skip": %d}, "checks": [' \
-    "$kit_version" "$project_version" "$scaffolded" "$lang" "$profile" "$pass" "$fail" "$warn" "$skipc"
+  printf '{"standard_version": "%s", "project_version": "%s", "scaffolded": %s, "lang": "%s", "iac": "%s", "profile": "%s", "summary": {"pass": %d, "fail": %d, "warn": %d, "skip": %d}, "checks": [' \
+    "$kit_version" "$project_version" "$scaffolded" "$lang" "${iac:-none}" "$profile" "$pass" "$fail" "$warn" "$skipc"
   for i in "${!ids[@]}"; do
     [ "$i" -gt 0 ] && printf ', '
     printf '{"id": "%s", "status": "%s", "detail": "%s", "fix": "%s"}' "${ids[$i]}" "${statuses[$i]}" "$(jstr "${details[$i]}")" "$(jstr "${fixes[$i]}")"

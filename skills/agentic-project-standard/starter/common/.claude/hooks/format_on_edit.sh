@@ -29,6 +29,10 @@ case "$f" in
   *.rs)
     command -v rustfmt >/dev/null 2>&1 && rustfmt --edition 2024 "$f" 2>/dev/null
     ;;
+  *.tf|*.tofu|*.tfvars|*.tftest.hcl)
+    if [ -x "$root/.tools/bin/tofu" ]; then "$root/.tools/bin/tofu" fmt "$f" >/dev/null 2>&1
+    elif command -v tofu >/dev/null 2>&1; then tofu fmt "$f" >/dev/null 2>&1; fi
+    ;;
   *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.json|*.css|*.scss|*.md|*.yml|*.yaml)
     if [ -x "$root/node_modules/.bin/prettier" ]; then
       "$root/node_modules/.bin/prettier" --write --log-level warn "$f" >/dev/null 2>&1 || true

@@ -1,0 +1,23 @@
+version: 2
+updates:
+  # Provider versions in the roots' lock files (and the ~> constraints that allow them).
+  - package-ecosystem: opentofu
+    directories:
+      - /live/*
+      - /bootstrap
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      providers:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

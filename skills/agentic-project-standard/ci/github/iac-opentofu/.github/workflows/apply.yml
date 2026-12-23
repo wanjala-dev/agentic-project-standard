@@ -1,0 +1,150 @@
+name: Apply
+
+# Merges to main roll out dev, then prod. Each environment: the gate, then a saved plan made with the
+# read-only role (shown in the job summary and kept as an artifact; OpenTofu encrypts it with the state
+# key), then an apply of exactly that plan by the apply role. The apply jobs run in GitHub environments:
+# give prod required reviewers (settings > environments), so a person approves the plan before it runs.
+# Skipped until bootstrap/ has created the roles and the repository variables are set.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+# Never cancel an apply halfway; queue the next one instead.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install tools
+        run: scripts/install-tools.sh
+      - name: Check
+        run: scripts/check.sh
+
+  plan-dev:
+    name: Plan (live/dev)
+    needs: check
+    if: vars.AWS_PLAN_ROLE_ARN != '' && vars.AWS_APPLY_ROLE_ARN != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # to request the OIDC token that AWS exchanges for the plan role
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: scripts/install-tools.sh
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: plan-${{ github.run_id }}
+      - name: Plan
+        run: |
+          .tools/bin/tofu -chdir=live/dev init -input=false -lockfile=readonly -no-color
+          .tools/bin/tofu -chdir=live/dev plan -input=false -lock-timeout=5m -no-color -out=tfplan | tee plan.txt
+          { echo "### Plan: live/dev"; echo '```'; tail -c 60000 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tfplan-dev
+          path: live/dev/tfplan
+          retention-days: 7
+
+  apply-dev:
+    name: Apply (live/dev)
+    needs: plan-dev
+    runs-on: ubuntu-24.04
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write # to request the OIDC token that AWS exchanges for the apply role
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: scripts/install-tools.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tfplan-dev
+          path: live/dev
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: apply-${{ github.run_id }}
+      # A saved plan applies only if the state hasn't changed since it was made (otherwise: re-run).
+      - name: Apply
+        run: |
+          .tools/bin/tofu -chdir=live/dev init -input=false -lockfile=readonly -no-color
+          .tools/bin/tofu -chdir=live/dev apply -input=false -lock-timeout=5m -no-color tfplan
+
+  plan-prod:
+    name: Plan (live/prod)
+    needs: apply-dev
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # to request the OIDC token that AWS exchanges for the plan role
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: scripts/install-tools.sh
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: plan-${{ github.run_id }}
+      - name: Plan
+        run: |
+          .tools/bin/tofu -chdir=live/prod init -input=false -lockfile=readonly -no-color
+          .tools/bin/tofu -chdir=live/prod plan -input=false -lock-timeout=5m -no-color -out=tfplan | tee plan.txt
+          { echo "### Plan: live/prod"; echo '```'; tail -c 60000 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tfplan-prod
+          path: live/prod/tfplan
+          retention-days: 7
+
+  apply-prod:
+    name: Apply (live/prod)
+    needs: plan-prod
+    runs-on: ubuntu-24.04
+    environment: prod # required reviewers approve the plan above before this job starts
+    permissions:
+      contents: read
+      id-token: write # to request the OIDC token that AWS exchanges for the apply role
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: scripts/install-tools.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tfplan-prod
+          path: live/prod
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: apply-${{ github.run_id }}
+      - name: Apply
+        run: |
+          .tools/bin/tofu -chdir=live/prod init -input=false -lockfile=readonly -no-color
+          .tools/bin/tofu -chdir=live/prod apply -input=false -lock-timeout=5m -no-color tfplan

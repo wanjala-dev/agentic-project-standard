@@ -1,0 +1,3 @@
+.dockerignore
+scripts/container.sh
+.claude/commands/new-module.md

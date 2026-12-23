@@ -1,0 +1,47 @@
+name: Drift
+
+# Every day, plan each environment with the read-only role. Exit code 2 from `plan -detailed-exitcode`
+# means the real infrastructure no longer matches main: the job fails and the summary shows the diff.
+# Skipped until bootstrap/ has created the roles and AWS_PLAN_ROLE_ARN is set.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  drift:
+    name: Drift (${{ matrix.root }})
+    if: vars.AWS_PLAN_ROLE_ARN != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # to request the OIDC token that AWS exchanges for the plan role
+    strategy:
+      fail-fast: false
+      matrix:
+        root: [live/dev, live/prod]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: scripts/install-tools.sh
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: drift-${{ github.run_id }}
+      - name: Plan (detailed exit code)
+        env:
+          ROOT: ${{ matrix.root }}
+        run: |
+          .tools/bin/tofu -chdir="$ROOT" init -input=false -lockfile=readonly -no-color
+          rc=0; .tools/bin/tofu -chdir="$ROOT" plan -input=false -lock-timeout=5m -no-color -detailed-exitcode > plan.txt || rc=$?
+          case $rc in
+            0) echo "No drift in $ROOT." >> "$GITHUB_STEP_SUMMARY" ;;
+            2) { echo "### Drift in $ROOT"; echo '```'; tail -c 60000 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+               echo "::error title=Drift::$ROOT differs from main; see the job summary"; exit 1 ;;
+            *) cat plan.txt; exit "$rc" ;;
+          esac

@@ -2,13 +2,15 @@
 # Self-test for the standard. Scaffolds throwaway projects and proves that each claim holds:
 # the gate passes on a clean scaffold, planted problems are caught, and the hooks block what they say.
 #
-#   selftest/run.sh [all|core|security|python|django|flask|encore|ruby|typescript|go|rust|cli|deploy]    (default: all)
+#   selftest/run.sh [all|core|security|python|django|flask|encore|ruby|typescript|go|rust|cli|iac|deploy]    (default: all)
 #
 # core     = scaffold options + agent hooks (needs git, jq)
 # security = pinned installer, secret scan, vulnerable-dependency scan, git commit hook (needs network)
 # django   = --framework django against real Postgres (pgvector) and Valkey containers (needs docker)
 # cli      = the aps command (cli/): lint, unit tests, and aps new/doctor/check/add module against the
 #            real scripts (needs go >= 1.21, jq and network)
+# iac      = --iac opentofu: the gate on a clean scaffold, and every planted policy mistake caught
+#            (keyless; needs curl, python3, jq and network; never touches a cloud account)
 # deploy   = --deploy k8s on a throwaway k3d cluster: phased deploy, NetworkPolicy and Pod Security
 #            enforcement, a failing migration (needs docker and network; never touches other clusters)
 # Each language section needs its toolchain (uv / node+npm / go >= 1.21 / cargo) and network.
@@ -101,11 +103,18 @@ section_core() {
     && ok "preferences (--python, --line-length, --ai-attribution) are applied" || bad "preferences not applied"
   "$here/scaffold.sh" --lang rust --json --dry-run "$p/dry" > "$tmp/dry.json" 2>/dev/null
   [ "$(jq -r '.dry_run and (.copied | length > 10) and .lang == "rust"' "$tmp/dry.json")" = true ] && [ ! -e "$p/dry" ] && ok "--json --dry-run reports the plan and writes nothing" || bad "--json --dry-run"
+  "$here/scaffold.sh" --iac opentofu --json "$p/iac-json" > "$tmp/iac.json" 2>/dev/null
+  [ "$(jq -r '.iac + " " + .lang + " " + (.copied | map(select(. == "live/dev/env.tf")) | length | tostring)' "$tmp/iac.json")" = "opentofu none 1" ] \
+    && [ "$(jq -r '.iac' "$p/iac-json/.agentic-standard.json")" = opentofu ] && [ "$(jq -r '.iac' "$p/prod/.agentic-standard.json")" = none ] \
+    && ok "--iac opentofu is recorded in --json and the stamp (iac: none for an app)" || bad "--iac in --json / stamp"
   if "$here/scaffold.sh" --lang go --addons django "$p/bad" >/dev/null 2>&1; then bad "django with go accepted"; else ok "rejects django add-on for non-python"; fi
   if "$here/scaffold.sh" --lang cobol "$p/bad2" >/dev/null 2>&1; then bad "unknown lang accepted"; else ok "rejects unknown language"; fi
   printf '%s\n' "$p/ia" go "postgres" product gitlab k8s ia-svc example.com/acme/ia | "$here/scaffold.sh" --interactive >/dev/null 2>&1
   grep -q "module example.com/acme/ia" "$p/ia/go.mod" 2>/dev/null && grep -q "Profile: product" "$p/ia/AGENTS.md" \
     && [ -f "$p/ia/.claude/rules/postgres.md" ] && [ -f "$p/ia/.gitlab-ci.yml" ] && [ -f "$p/ia/deploy/k3d/cluster.yaml" ] && ok "interactive answers drive the scaffold" || bad "interactive scaffold"
+  printf '%s\n' "$p/ia-iac" opentofu service github ia-infra | "$here/scaffold.sh" --interactive >/dev/null 2>&1
+  [ "$(jq -r .iac "$p/ia-iac/.agentic-standard.json" 2>/dev/null)" = opentofu ] && [ -f "$p/ia-iac/live/prod/env.tf" ] && [ -f "$p/ia-iac/.github/workflows/apply.yml" ] \
+    && ok "interactive mode offers opentofu (an infrastructure repo)" || bad "interactive iac scaffold"
   echo "== core: containers and --deploy"
   local d df okd=true
   for df in "$here"/skills/agentic-project-standard/stacks/*/files/Dockerfile; do
@@ -158,10 +167,11 @@ section_core() {
     && ok "Encore pipelines run the gate on glibc 2.39+ as a non-root user (framework CI variant); plain TypeScript keeps its own" || bad "encore CI variant"
   # Every stack, framework and CI under one distinctive name: no template placeholder (__NAME__) or the kit's
   # sample name ("demo") may survive into a project, in any file.
-  local spec ci n leftovers="" d="$p/names"
+  local spec ci cis n leftovers="" d="$p/names"
   for spec in "--lang python" "--framework django --deploy k8s" "--framework flask --addons postgres" "--framework encore --deploy k8s" \
-              "--lang ruby --deploy k8s" "--lang typescript --deploy k8s" "--lang go" "--lang rust" "--lang none"; do
-    for ci in github gitlab buildkite; do
+              "--lang ruby --deploy k8s" "--lang typescript --deploy k8s" "--lang go" "--lang rust" "--lang none" "--iac opentofu"; do
+    cis="github gitlab buildkite"; [ "$spec" = "--iac opentofu" ] && cis="github none"   # IaC: GitHub CI only, for now
+    for ci in $cis; do
       n=$(printf '%s' "$spec $ci" | tr -cd 'a-z' | cut -c1-30)
       # shellcheck disable=SC2086 # spec is a list of flags
       "$here/scaffold.sh" $spec --ci "$ci" --name zebra-api "$d/$n" >/dev/null 2>&1 || leftovers+="scaffold failed: $spec $ci; "
@@ -972,11 +982,13 @@ section_cli() {
   unset APS_KIT_DIR
 }
 
+. "$here/selftest/iac.sh"   # section_iac
+
 which="${1:-all}"
 case "$which" in
-  all) section_core; section_security; section_python; section_django; section_flask; section_encore; section_ruby; section_typescript; section_go; section_rust; section_cli; section_deploy ;;
-  core|security|python|django|flask|encore|ruby|typescript|go|rust|cli|deploy) "section_$which" ;;
-  *) echo "usage: $0 [all|core|security|python|django|flask|encore|ruby|typescript|go|rust|cli|deploy]"; exit 2 ;;
+  all) section_core; section_security; section_python; section_django; section_flask; section_encore; section_ruby; section_typescript; section_go; section_rust; section_cli; section_iac; section_deploy ;;
+  core|security|python|django|flask|encore|ruby|typescript|go|rust|cli|iac|deploy) "section_$which" ;;
+  *) echo "usage: $0 [all|core|security|python|django|flask|encore|ruby|typescript|go|rust|cli|iac|deploy]"; exit 2 ;;
 esac
 echo
 if [ "$fails" -eq 0 ]; then echo "SELFTEST PASSED ($skips skipped)"; else echo "SELFTEST FAILED: $fails check(s), $skips skipped"; exit 1; fi

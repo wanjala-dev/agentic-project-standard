@@ -4,6 +4,47 @@ Projects record the version they were scaffolded from in `.agentic-standard.json
 warns when a project is behind. To upgrade a project: read the entries since its version, re-run the
 scaffold (it never overwrites) and merge the files it lists as skipped, then update the version stamp.
 
+## 0.11.0
+- **`--iac opentofu`: infrastructure as code as its own project type** (phase 1: AWS, GitHub CI). It
+  scaffolds a standalone OpenTofu repo, not infrastructure for the kit's apps, and can't be combined with
+  `--lang`, `--framework`, `--addons`, `--deploy` or `--ddd` (each refused with a clear error). Interactive
+  mode offers it; the stamp and `--json` record `"iac"` (`"none"` for an app).
+  - **Layout** after AWS Prescriptive Guidance and OpenTofu's module structure: `live/dev` and `live/prod`
+    roots, each with its own S3 backend (`use_lockfile = true`) and an `encryption` block that encrypts
+    state and saved plans with `aws_kms` (enforced); `modules/s3-bucket`, a private, SSE-KMS, versioned,
+    TLS-only bucket with input validation and `tofu test` suites on `mock_provider`; `bootstrap/` for the
+    state bucket, KMS key, GitHub OIDC provider and the plan (read-only) and apply roles; `policy/`. Account
+    IDs live only in each root's `env.tf`, and every provider sets `allowed_account_ids` and `default_tags`.
+    Providers: `~>` in roots, `>=` in modules; committed lock files hold every platform's hashes.
+  - **The gate** (`scripts/check.sh`, keyless): format (`tofu fmt -check`), validate (every root and
+    module), test (`tofu test`, mocked), policy (trivy's AWS checks plus the repo's Rego), lockfile (each
+    root's lock has the registry's hashes for linux and macOS, amd64 and arm64), security.
+  - **Policy checks**, each proven by a planted mistake in the self-test: public bucket / missing public
+    access block, unencrypted storage, `0.0.0.0/0` on 22 or 3389, IAM `*`/`*:*`, a missing required tag,
+    a literal account ID outside `env.tf`, a provider block in a module, a module reaching into another
+    module, an unformatted file, a lock file missing a platform, a hard-coded secret.
+  - **GitHub CI:** the keyless gate and zizmor on every PR; a read-only OIDC plan per environment on PRs
+    (skipped while `AWS_PLAN_ROLE_ARN` is unset, and for forks); on main, a saved, encrypted plan per
+    environment, applied by the apply role inside the `dev` and then the `prod` GitHub environment
+    (required reviewers); a daily drift check (`plan -detailed-exitcode`); Dependabot `opentofu` updates.
+  - **No Dockerfile, runtime contract or DDD docs;** the common layer (AGENTS.md, hooks, security.sh,
+    lefthook, ADRs, update bot) still applies. The Stop hook runs `scripts/check.sh policy`. An
+    OpenTofu `RULES.md` and runbooks for bootstrap, plan/apply and drift.
+  - **Tools:** OpenTofu 1.13.13 pinned and SHA-256-verified in `install-tools.sh` (installed automatically
+    in an OpenTofu repo); its SHA256SUMS is cosign-signed (how to verify is in the script). OpenTofu has no
+    telemetry. Not used: Terraform (BUSL), tflint (its binaries include BUSL code), checkov (overlaps
+    trivy), LocalStack (no commercial use on the free plan). See TOOLS.md.
+- **doctor** recognises OpenTofu repos (scaffolded or not): policy checks count as the architecture tests,
+  the lock file check is every root's `.terraform.lock.hcl`, and there is no Dockerfile warning.
+- **trivy telemetry off everywhere:** `scripts/container.sh` now sets `TRIVY_DISABLE_TELEMETRY=true` too
+  (trivy sends anonymous usage data by default).
+- The format hook runs `tofu fmt` on `.tf`/`.tfvars`/`.tftest.hcl` files, and the Stop hook also fires on
+  OpenTofu and Rego changes. `.gitignore` covers `.terraform/`, local state and saved plans.
+- `aps new --iac opentofu` (the CLI's flag list follows scaffold.sh).
+- **Self-test:** an `iac` section (in CI): scaffold, the gate on a clean scaffold, every planted mistake
+  caught with its finding ID, the Stop hook, doctor, and the option errors; `--iac opentofu` joins the
+  leftover-placeholder scan and the core stamp/`--json` checks.
+
 ## 0.10.0
 - **`aps`, a command-line tool for the kit (preview, `cli/`).** Go and cobra, built from a checkout
   (`cd cli && go build ./cmd/aps`). Each command runs an existing script and returns its exit code

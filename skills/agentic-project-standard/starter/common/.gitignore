@@ -48,3 +48,13 @@ config/credentials/*.key
 # Coverage output
 cover.out
 lcov.info
+# OpenTofu: provider downloads, local state, saved plans, crash logs, and module lock files (roots
+# commit theirs; a module's lock is decided by the root that calls it)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+modules/**/.terraform.lock.hcl

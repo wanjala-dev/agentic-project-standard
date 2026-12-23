@@ -1,0 +1,82 @@
+name: PR checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # full history, so the secret scan covers every commit
+      # Pinned, checksum-verified tools (tofu, trivy, gitleaks, osv-scanner) into .tools/bin.
+      - name: Install tools
+        run: scripts/install-tools.sh
+      # One gate for git hooks, agents and CI: format, validate, test, policy, lockfile, security.
+      # Keyless: it never needs AWS credentials.
+      - name: Check
+        run: scripts/check.sh
+
+  # A read-only plan of every environment, with short-lived credentials from GitHub's OIDC token (no
+  # stored keys). Skipped until bootstrap/ has created the roles and AWS_PLAN_ROLE_ARN is set, and for
+  # pull requests from forks, which get no OIDC token.
+  plan:
+    name: Plan (${{ matrix.root }})
+    needs: check
+    if: >-
+      github.event_name == 'pull_request' && vars.AWS_PLAN_ROLE_ARN != '' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # to request the OIDC token that AWS exchanges for the plan role
+    strategy:
+      fail-fast: false
+      matrix:
+        root: [live/dev, live/prod]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: scripts/install-tools.sh
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: plan-${{ github.run_id }}
+      - name: Plan
+        env:
+          ROOT: ${{ matrix.root }}
+        run: |
+          .tools/bin/tofu -chdir="$ROOT" init -input=false -lockfile=readonly -no-color
+          .tools/bin/tofu -chdir="$ROOT" plan -input=false -lock-timeout=5m -no-color | tee plan.txt
+          { echo "### Plan: $ROOT"; echo '```'; tail -c 60000 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  workflow-security:
+    name: Audit workflows (zizmor)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - name: zizmor
+        run: uvx zizmor==1.33.1 --format=github .github/workflows

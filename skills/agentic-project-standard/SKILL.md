@@ -1,6 +1,6 @@
 ---
 name: agentic-project-standard
-description: The engineering standard for EVERY new project and for bringing an existing repo up to standard. Ships tested starters for Python (Django and Flask frameworks; Celery and Postgres add-ons), TypeScript (Encore framework), Go, Rust and Ruby (Rails) via an interactive scaffold. Covers sizing the project (prototype/service/product), what to set up on day one (AGENTS.md + CLAUDE.md, rules, tests, lint, CI, hooks, ADRs, secrets, lockfiles + update bot), the architecture to follow (modular monolith of DDD bounded contexts with public APIs; Explicit Architecture inside each module to the depth it needs; aggregates, domain events, outbox; all enforced by architecture tests), how to work (worktrees, trunk-based, small PRs, verify-don't-guess, no shortcuts, reuse before build), and the definition-of-done checklist. Use when starting a new project or service, scaffolding a repo, writing a repo's AGENTS.md/CLAUDE.md, adding a new module/bounded context, or reviewing whether a repo meets the standard. Triggers on "new project", "new repo", "new service in python/typescript/go/rust/ruby", "django", "celery", "rails", "encore", "scaffold", "bootstrap", "start a service", "set up the repo", "project standard", "is this up to standard".
+description: The engineering standard for EVERY new project and for bringing an existing repo up to standard. Ships tested starters for Python (Django and Flask frameworks; Celery and Postgres add-ons), TypeScript (Encore framework), Go, Rust and Ruby (Rails) and OpenTofu (--iac) via an interactive scaffold. Covers sizing the project (prototype/service/product), what to set up on day one (AGENTS.md + CLAUDE.md, rules, tests, lint, CI, hooks, ADRs, secrets, lockfiles + update bot), the architecture to follow (modular monolith of DDD bounded contexts with public APIs; Explicit Architecture inside each module to the depth it needs; aggregates, domain events, outbox; all enforced by architecture tests), how to work (worktrees, trunk-based, small PRs, verify-don't-guess, no shortcuts, reuse before build), and the definition-of-done checklist. Use when starting a new project or service, scaffolding a repo, writing a repo's AGENTS.md/CLAUDE.md, adding a new module/bounded context, or reviewing whether a repo meets the standard. Triggers on "new project", "new repo", "new service in python/typescript/go/rust/ruby", "django", "celery", "rails", "encore", "opentofu", "scaffold", "bootstrap", "start a service", "set up the repo", "project standard", "is this up to standard".
 ---
 
 # Agentic Project Standard
@@ -73,6 +73,7 @@ scaffold.sh --framework django --deploy k8s ./svc             # Django + DRF + C
 scaffold.sh --framework flask --addons postgres ./api
 scaffold.sh --framework encore --deploy k8s ./svc             # Encore v2 (TypeScript), self-hosted
 scaffold.sh --lang none ./anything            # common kit only
+scaffold.sh --iac opentofu ./infra            # an infrastructure repo: OpenTofu on AWS, keyless gate, OIDC plan/apply
 scaffold.sh --lang go --json --dry-run ./svc  # machine-readable plan, nothing written
 ```
 (`scaffold.sh` and `doctor.sh` are in this skill's directory: `${CLAUDE_SKILL_DIR}/scaffold.sh`.) An agent asks the owner for language, add-ons, profile,
@@ -85,6 +86,7 @@ are listed as skipped, to merge by hand), records the choices in `AGENTS.md` and
 |---|---|
 | `--lang` | python, typescript, go, rust, ruby (Rails), none |
 | `--framework` | none, django, flask (python); encore (typescript); rails (ruby): a runnable app on the framework. django brings postgres + celery; encore and rails bring postgres |
+| `--iac` | opentofu: an infrastructure repo instead of an app (its own project type; not combinable with `--lang`, `--framework`, `--addons`, `--deploy`). `live/<env>` roots with S3 state + KMS state/plan encryption, `modules/` with mocked tests, `bootstrap/` (state bucket, KMS key, GitHub OIDC roles), `policy/` Rego. GitHub CI only (for now): keyless gate, OIDC plan on PRs, apply on main behind a `prod` environment, daily drift check. No Dockerfile, runtime contract or DDD docs |
 | `--addons` | celery, ai (python); postgres (any). `django` is kept as an alias for `--framework django`. Django gets ai by default; `--no-ai` leaves it out |
 | `--profile` | service, prototype, product |
 | `--ci` | github, gitlab, buildkite, none |
@@ -106,6 +108,7 @@ that call it, so changing CI provider changes one small file.
 | **go** | gofmt, `go vet`, golangci-lint, race detector + coverage, **govulncheck** | `internal/architecture/` |
 | **rust** | rustfmt, clippy pedantic (no unwrap/panic, `unsafe` forbidden), coverage, **cargo-deny** | `crates/architecture/` + compiler-enforced crate visibility |
 | **ruby** (Rails) | RuboCop (+ Rails, Minitest, Performance; Security cops on), `zeitwerk:check`, Minitest + SimpleCov on real Postgres, `db/schema.rb` matches the migrations | `test/architecture/` (Prism-based constant resolution) |
+| **iac opentofu** (`--iac`) | Its own gate, no credentials needed: `tofu fmt -check`, `tofu validate` in every root and module, `tofu test` (mock_provider), trivy with `policy/*.rego`, lock files carry every platform's hashes, then security | `policy/` (Rego for trivy) + account-ID and module-path rules in `check.sh policy` |
 
 **Security, on every stack:** `scripts/security.sh` runs **gitleaks** (secrets in the working tree,
 staged changes and history) and **osv-scanner** (known-vulnerable dependencies in any lockfile).

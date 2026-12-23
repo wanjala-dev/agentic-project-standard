@@ -3,12 +3,13 @@
 #
 #   scripts/install-tools.sh                 common tools: gitleaks, osv-scanner, trivy, lefthook
 #   scripts/install-tools.sh cargo-deny      + extras: golangci-lint, govulncheck (go); cargo-deny,
-#                                              cargo-llvm-cov (rust); kubectl, k3d (--deploy k8s); encore
+#                                              cargo-llvm-cov (rust); kubectl, k3d (--deploy k8s); encore;
+#                                              tofu (installed automatically in an OpenTofu repo)
 #
 # Every binary is checked against a SHA-256 pinned below; a mismatch aborts. Go tools are installed with
 # `go install module@version`, which the Go checksum database verifies.
 # All tools are open source and free for commercial use: gitleaks (MIT), osv-scanner (Apache-2.0),
-# trivy (Apache-2.0), lefthook (MIT), kubectl (Apache-2.0), k3d (MIT), the Encore CLI (MPL-2.0), cargo-deny and cargo-llvm-cov
+# trivy (Apache-2.0), lefthook (MIT), kubectl (Apache-2.0), k3d (MIT), the Encore CLI (MPL-2.0), OpenTofu (MPL-2.0), cargo-deny and cargo-llvm-cov
 # (MIT/Apache-2.0), golangci-lint (GPL-3.0, run as a tool only), govulncheck (BSD-3).
 # To bump a version: change it here with the new checksums from the release's checksum file.
 set -euo pipefail
@@ -26,6 +27,7 @@ TRIVY=0.77.0
 KUBECTL=v1.35.12
 K3D=v5.9.0
 ENCORE=v2.0.6
+TOFU=1.13.13
 
 os=$(uname -s); arch=$(uname -m)
 case "$os-$arch" in
@@ -179,6 +181,32 @@ install_encore() { # the Encore CLI (MPL-2.0); its Linux build needs glibc 2.39+
   mark encore "$ENCORE"
 }
 
+# OpenTofu (MPL-2.0). Checksums from the release's tofu_<version>_SHA256SUMS. That file is also signed
+# with cosign (keyless, by OpenTofu's release workflow); to check the signature yourself:
+#   cosign verify-blob --certificate tofu_<v>_SHA256SUMS.pem --signature tofu_<v>_SHA256SUMS.sig \
+#     --certificate-identity "https://github.com/opentofu/opentofu/.github/workflows/release.yml@refs/heads/v1.13" \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com tofu_<v>_SHA256SUMS
+# OpenTofu sends no telemetry (it dropped the version-check "checkpoint" call); its OpenTelemetry tracing
+# is opt-in and off unless OTEL_TRACES_EXPORTER is set.
+install_tofu() {
+  have tofu "$TOFU" && return
+  local s
+  case $plat in
+    linux-amd64) s=a3abfbe70027d0fe860b3c47d8fb4cdc7c306a74cc7ffaf1761cd7a99234088f ;;
+    linux-arm64) s=379df860e3b0961bb78d25762a6ef2b670a461cf40df4da9684221b4d9625a8e ;;
+    darwin-arm64) s=adc367bc4250e6654d937750c45c9d07eab312ada42dabbb9c5d52faaa0e1268 ;;
+    darwin-amd64) s=a6af28fad7da89039391e2b5f9b1fc98ea022c974f839f00b12caee41a102530 ;;
+  esac
+  local tgz; tgz=$(mktemp)
+  fetch "https://github.com/opentofu/opentofu/releases/download/v$TOFU/tofu_${TOFU}_${plat%-*}_${plat#*-}.tar.gz" "$s" "$tgz"
+  tar -xzf "$tgz" -C "$BIN" tofu && rm -f "$tgz" && chmod +x "$BIN/tofu"
+  mark tofu "$TOFU"
+}
+is_opentofu() { # an OpenTofu repo: scaffolded with --iac opentofu, or a root with a committed lock file
+  grep -qs '"iac": *"opentofu"' .agentic-standard.json && return 0
+  ls .terraform.lock.hcl live/*/.terraform.lock.hcl bootstrap/.terraform.lock.hcl >/dev/null 2>&1
+}
+
 install_go_tool() { # install_go_tool <name> <module@version-path> <version>
   have "$1" "$3" && return
   command -v go >/dev/null 2>&1 || { echo "install-tools: $1 needs Go on PATH" >&2; return 1; }
@@ -193,6 +221,7 @@ install_trivy
 install_lefthook
 [ -d deploy/k8s ] && install_kubectl   # the gate's iac step renders the Kustomize overlays
 [ -f encore.app.json ] && install_encore   # the gate runs encore test, check and build
+if is_opentofu; then install_tofu; fi   # the gate runs tofu fmt, validate and test
 for extra in "$@"; do
   case "$extra" in
     cargo-deny) install_cargo_deny ;;
@@ -202,6 +231,7 @@ for extra in "$@"; do
     kubectl) install_kubectl ;;
     k3d) install_k3d ;;
     encore) install_encore ;;
+    tofu) install_tofu ;;
     *) echo "install-tools: unknown tool '$extra'" >&2; exit 1 ;;
   esac
 done
