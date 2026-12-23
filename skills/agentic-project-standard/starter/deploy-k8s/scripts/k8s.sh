@@ -43,6 +43,28 @@ wait_job() { # wait_job <name> <timeout seconds>: succeed on Complete, fail fast
   return 1
 }
 
+# k3d image import can fail inside a node and still report success (a known race with its tools node), and a
+# pod then waits forever on an image it can't pull. Import, check every node really has every image, retry.
+import_images() {
+  local attempt node ref name missing
+  for attempt in 1 2 3; do
+    k3d image import "$@" -c "$CLUSTER" || true
+    missing=""
+    for node in $(docker ps --filter "label=k3d.cluster=$CLUSTER" --filter "label=k3d.role=server" --format '{{.Names}}') \
+                $(docker ps --filter "label=k3d.cluster=$CLUSTER" --filter "label=k3d.role=agent" --format '{{.Names}}'); do
+      for ref in "$@"; do
+        name="${ref%:*}"
+        docker exec "$node" crictl images 2>/dev/null | awk -v n="$name" -v t="${ref##*:}" '$1 ~ ("(^|/)" n "$") && $2 == t {f=1} END {exit !f}' \
+          || missing="$missing $ref@$node"
+      done
+    done
+    [ -z "$missing" ] && return 0
+    echo "k8s: image import attempt $attempt left images missing:$missing" >&2
+  done
+  echo "k8s: images still missing after 3 imports; see k3d's output above" >&2
+  return 1
+}
+
 deploy() {
   need k3d; need kubectl; need docker
   exists || { echo "k8s: cluster $CLUSTER not found; run scripts/k8s.sh up" >&2; exit 1; }
@@ -50,10 +72,10 @@ deploy() {
   tag="local-$(git rev-parse --short HEAD 2>/dev/null || echo nogit)-$(date +%s)"
   if [ -x scripts/encore-infra.sh ]; then   # Encore: the infra config must match the code being deployed
     IMAGE="$APP:$tag" scripts/container.sh build && scripts/encore-infra.sh --check || exit 1
-    k3d image import "$APP:$tag" "$APP-migrate:$tag" -c "$CLUSTER"
+    import_images "$APP:$tag" "$APP-migrate:$tag" || exit 1
   else
     IMAGE="$APP:$tag" scripts/container.sh build
-    k3d image import "$APP:$tag" -c "$CLUSTER"
+    import_images "$APP:$tag" || exit 1
   fi
   rendered=$(kubectl kustomize "$OVERLAY" | sed -e "s#image: $APP:dev\$#image: $APP:$tag#" -e "s#image: $APP-migrate:dev\$#image: $APP-migrate:$tag#")
   grep -q "image: $APP:$tag" <<<"$rendered" || { echo "k8s: image tag substitution failed" >&2; exit 1; }
