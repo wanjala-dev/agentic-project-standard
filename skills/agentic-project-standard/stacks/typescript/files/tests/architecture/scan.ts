@@ -8,7 +8,9 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const MODULES_DIR = join(ROOT, 'src', 'modules');
+// Where the modules live. Default src/modules; a multi-service app (Encore) runs the tests once per service
+// with ARCH_MODULES_DIR=services/<service>/src/modules.
+export const MODULES_DIR = resolve(ROOT, process.env['ARCH_MODULES_DIR'] ?? join('src', 'modules'));
 const SHARED = new Set(['shared_kernel', 'shared_platform']);
 const SKIP = new Set(['node_modules', 'dist', 'coverage', '.git']);
 
@@ -108,7 +110,8 @@ export function isBuiltin(specifier: string): boolean {
 export function target(fromFile: string, specifier: string): string[] | null {
   let abs: string;
   if (specifier.startsWith('.')) abs = resolve(dirname(fromFile), specifier);
-  else if (specifier.startsWith('@/')) abs = join(ROOT, 'src', specifier.slice(2));
+  else if (specifier.startsWith('@/'))
+    abs = join(MODULES_DIR, '..', specifier.slice(2)); // '@/' is the source root above modules/
   else return null;
   const rel = relative(MODULES_DIR, abs);
   if (rel.startsWith('..')) return null;

@@ -2,7 +2,7 @@
 # Self-test for the standard. Scaffolds throwaway projects and proves that each claim holds:
 # the gate passes on a clean scaffold, planted problems are caught, and the hooks block what they say.
 #
-#   selftest/run.sh [all|core|security|python|django|flask|typescript|go|rust|deploy]    (default: all)
+#   selftest/run.sh [all|core|security|python|django|flask|encore|typescript|go|rust|deploy]    (default: all)
 #
 # core     = scaffold options + agent hooks (needs git, jq)
 # security = pinned installer, secret scan, vulnerable-dependency scan, git commit hook (needs network)
@@ -134,6 +134,14 @@ section_core() {
   scaffold --lang python --name lay-py "$p/lay-py" && (cd "$p/lay-py" && quiet scripts/new-module.sh orders --domain)
   scaffold --framework django --name lay-dj "$p/lay-dj" && (cd "$p/lay-dj" && quiet scripts/new-module.sh orders --domain --persistence)
   scaffold --framework flask --name lay-fl "$p/lay-fl"
+  if "$here/scaffold.sh" --framework encore --lang python "$p/bad5" >/dev/null 2>&1; then bad "--framework encore with --lang python accepted"; else ok "rejects a framework with the wrong language"; fi
+  scaffold --framework encore --ci gitlab --name enc-gl "$p/enc-gl"; scaffold --framework encore --ci buildkite --name enc-bk "$p/enc-bk"
+  scaffold --lang typescript --ci gitlab --name ts-gl "$p/ts-gl"
+  grep -q 'node:26.15.1-trixie' "$p/enc-gl/.gitlab-ci.yml" && grep -q 'user: node' "$p/enc-gl/.gitlab-ci.yml" && grep -q 'docker-buildx' "$p/enc-gl/.gitlab-ci.yml" \
+    && grep -q 'propagate-uid-gid: true' "$p/enc-bk/.buildkite/pipeline.yml" && grep -q 'image: docker:29' "$p/ts-gl/.gitlab-ci.yml" \
+    && ok "Encore pipelines run the gate on glibc 2.39+ as a non-root user (framework CI variant); plain TypeScript keeps its own" || bad "encore CI variant"
+  scaffold --lang typescript --deploy k8s --name ts-k8s "$p/ts-k8s"
+  grep -qx 'deploy' "$p/ts-k8s/.prettierignore" && ok "TypeScript + --deploy k8s: Prettier leaves the Kubernetes manifests alone" || bad "prettier would reformat deploy/"
   quiet $L "$p/lay-py" "$p/lay-dj" "$p/lay-fl" && ok "starter modules (python, django, flask, and new-module output) follow architecture.md §3" \
     || { bad "a scaffold's module layout drifts from architecture.md §3"; show_log; }
   mkdir -p "$p/lay-dj/components/identity/infrastructure/persistence" && : > "$p/lay-dj/components/identity/domain/user.py" \
@@ -382,7 +390,7 @@ start_services() {
   docker run -d --name "$pre-kv" --network "$svc_net" -p "127.0.0.1:$kv_port:6379" \
     valkey/valkey:9.2.2-trixie@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d >/dev/null \
     && cleanups=("docker rm -f $pre-kv" ${cleanups[@]+"${cleanups[@]}"})
-  for _ in $(seq 1 60); do docker exec "$pre-pg" pg_isready -U app -d app >/dev/null 2>&1 && break; sleep 1; done
+  for _ in $(seq 1 60); do docker exec "$pre-pg" pg_isready -h 127.0.0.1 -U app -d app >/dev/null 2>&1 && break; sleep 1; done
   export DATABASE_URL="postgresql://app:local-only@127.0.0.1:$pg_port/app" REDIS_URL="redis://127.0.0.1:$kv_port/1" CELERY_BROKER_URL="redis://127.0.0.1:$kv_port/0"
 }
 
@@ -461,6 +469,63 @@ section_flask() {
   commit_all
   gate_clean
   image_contract demo:dev
+  cd "$here" || return
+}
+
+# ------------------------------------------------------------------------------------------
+section_encore() {
+  echo "== encore (--framework encore: Encore v2, self-hosted)"
+  local nv; nv=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+  [ "$nv" -ge 26 ] 2>/dev/null || { skip "encore (needs Node 26+; found $(node --version 2>/dev/null || echo none))"; return; }
+  [ "$(id -u)" != 0 ] || { skip "encore (Encore's local Postgres refuses to run as root)"; return; }
+  command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 || { skip "encore (docker not running)"; return; }
+  local p="$tmp/enc" pre="selftest-enc-$$"; scaffold --framework encore --deploy k8s --name demo "$p"; cd "$p" || return
+  [ -f services/api/encore.service.json ] && [ -f gateways/public/encore.gateway.json ] && [ -f deploy/k8s/overlays/local/encore-infra.json ] \
+    && [ -f .claude/rules/encore.md ] && [ ! -e src ] && [ ! -e Dockerfile ] && [ ! -e compose.yml ] \
+    && ok "encore layout: a service package, a public gateway, committed infra configs; no stdlib server or compose" || bad "encore layout"
+  grep -q 'DISABLE_ENCORE_TELEMETRY=1' scripts/check.sh && grep -q 'DISABLE_ENCORE_TELEMETRY=1' scripts/container.sh && grep -q 'DISABLE_ENCORE_TELEMETRY=1' scripts/encore-infra.sh \
+    && ok "every script that runs the Encore CLI turns its telemetry off" || bad "encore telemetry not disabled everywhere"
+  gitinit
+  quiet npm install --no-audit --no-fund && (cd services/api && quiet npm install --no-audit --no-fund) && ok "npm install (root tooling + the api service)" || { bad "npm install"; show_log; cd "$here"; return; }
+  quiet scripts/install-tools.sh && [ -x .tools/bin/encore ] && ok "install-tools adds the pinned Encore CLI for an Encore app" || { bad "install-tools"; show_log; }
+  commit_all
+  gate_clean
+
+  start_services "$pre"
+  docker run --rm --network "$svc_net" demo-migrate:dev -path /migrations/api \
+    -database "postgres://app:local-only@$pre-pg:5432/app?sslmode=disable" up 2>&1 | grep -q 'create_notes' \
+    && ok "the migrations image applies the service's migrations (golang-migrate)" || bad "migrations image"
+  jq --arg h "$pre-pg:5432" '.sql_servers[0].host = $h' deploy/k8s/overlays/local/encore-infra.json > "$tmp/infra.json"
+  local c="$pre-app" port=$((20000 + RANDOM % 20000)) code took
+  docker run -d --name "$c" --network "$svc_net" --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -p "127.0.0.1:$port:8080" \
+    -v "$tmp/infra.json:/etc/encore/infra.json:ro" -e ENCORE_INFRA_CONFIG_PATH=/etc/encore/infra.json -e DATABASE_PASSWORD=local-only \
+    -e ENCORE_SERVICE_AUTH_KEY="selftest-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" demo:dev >/dev/null && cleanups=("docker rm -f $c" ${cleanups[@]+"${cleanups[@]}"})
+  for _ in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' "localhost:$port/readyz")" = 200 ] && break; sleep 0.5; done
+  local h r n post list
+  h=$(curl -s -o /dev/null -w '%{http_code}' "localhost:$port/healthz"); r=$(curl -s -o /dev/null -w '%{http_code}' "localhost:$port/readyz")
+  n=$(curl -s -o /dev/null -w '%{http_code}' "localhost:$port/nope")
+  post=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{"body":"hello"}' "localhost:$port/api/notes")
+  list=$(curl -s "localhost:$port/api/notes")
+  [ "$h $r $n" = "200 200 404" ] && ok "self-hosted image: /healthz and /readyz through the gateway, unknown paths 404 (read-only root, no capabilities)" || bad "self-hosted health: $h $r $n"
+  [ "$post" = 201 ] && grep -q '"hello"' <<<"$list" && ok "self-hosted image reads and writes Postgres through the infra config" || bad "self-hosted notes: POST $post, list $list"
+  took=$(date +%s); docker stop -t 30 "$c" >/dev/null; took=$(($(date +%s) - took)); code=$(docker inspect -f '{{.State.ExitCode}}' "$c")
+  [ "$code" = 0 ] && [ "$took" -lt 15 ] && ok "SIGTERM drains and exits 0 (${took}s)" || bad "SIGTERM: exit $code after ${took}s"
+  case "$(docker image inspect -f '{{.Config.User}}' demo:dev)" in ''|0|0:*|root|root:*) bad "image runs as root" ;; [0-9]*) ok "image runs as a numeric non-root user" ;; *) bad "image user not numeric" ;; esac
+  unset DATABASE_URL REDIS_URL CELERY_BROKER_URL
+
+  plant "a service imports another service's files" services/billing/x.ts "import { app } from '../api/app.ts'; export const a = app;" scripts/check.sh arch
+  rmdir services/billing 2>/dev/null
+  plant "domain imports a framework"          services/api/src/modules/notes/domain/model/x.ts "import express from 'express'; export const e = express;" scripts/check.sh arch
+  cp deploy/encore/local.json "$tmp/local.json.bak"
+  jq '.cors.allow_origins_without_credentials = ["*"]' "$tmp/local.json.bak" > deploy/encore/local.json
+  if quiet scripts/encore-infra.sh --check; then bad "CORS \"*\" (not caught)"; else grep -q 'allows any origin' "$tmp/last.log" && ok "a \"*\" CORS policy is refused" || { bad "CORS \"*\" message"; show_log; }; fi
+  jq '.gateways.public.origins = ["*"]' "$tmp/local.json.bak" > deploy/encore/local.json
+  if quiet scripts/encore-infra.sh --check; then bad "gateway without its own URL (not caught)"; else grep -q 'its own URL first' "$tmp/last.log" && ok "a gateway's origins must start with its own URL (\"*\" only as the catch-all after it)" || { bad "origins message"; show_log; }; fi
+  cp "$tmp/local.json.bak" deploy/encore/local.json
+  cp gateways/public/encore.gateway.json "$tmp/gw.bak"
+  jq '.expose += [{"service": "api", "path": "/internal/{*rest}"}]' "$tmp/gw.bak" > gateways/public/encore.gateway.json
+  if quiet scripts/check.sh image; then bad "route exposed without regenerating the infra config (not caught)"; else grep -q 'out of date' "$tmp/last.log" && ok "a newly exposed route must be committed to the infra config (review sees it)" || { bad "stale infra message"; show_log; }; fi
+  cp "$tmp/gw.bak" gateways/public/encore.gateway.json
   cd "$here" || return
 }
 
@@ -663,6 +728,25 @@ section_deploy() {
       && ok "the worker's liveness probe passes (no restarts)" || bad "worker restarted"
     cd "$p" || return
   else skip "django deploy (uv not installed)"; fi
+
+  # Encore, self-hosted in the same cluster: migrations image -> Job, infra config from a ConfigMap.
+  local nv; nv=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+  if [ "$nv" -ge 26 ] 2>/dev/null && [ "$(id -u)" != 0 ]; then
+    local en="$tmp/k8s-enc" EN="kubectl --context k3d-$cluster -n demo-enc"
+    scaffold --framework encore --deploy k8s --ci none --name demo-enc "$en"; cd "$en" || return
+    cp -R "$p/.tools" .tools; gitinit
+    { quiet npm install --no-audit --no-fund && (cd services/api && quiet npm install --no-audit --no-fund) && quiet scripts/install-tools.sh; } || { bad "encore install"; show_log; }
+    commit_all
+    if quiet scripts/k8s.sh deploy; then ok "encore deploy: postgres -> migrations Job -> app (infra config from a ConfigMap)"
+    else bad "encore k8s deploy"; show_log; $EN get pods,svc,endpointslices -o wide 2>&1 | sed 's/^/        /'; fi
+    $EN logs job/demo-enc-migrate 2>/dev/null | grep -q 'create_notes' && ok "the migrate Job ran golang-migrate with the service's migrations" || bad "encore migrate job"
+    $EN port-forward svc/demo-enc 18087:80 >/dev/null 2>&1 & local pf3=$!
+    local st=""; for _ in $(seq 1 30); do st=$(curl -s -o /dev/null -w '%{http_code}' localhost:18087/readyz 2>/dev/null); [ "$st" = 200 ] && break; sleep 0.5; done
+    local made; made=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{"body":"in k8s"}' localhost:18087/api/notes)
+    kill "$pf3" 2>/dev/null; wait "$pf3" 2>/dev/null
+    [ "$st" = 200 ] && [ "$made" = 201 ] && ok "encore /readyz and a write through the gateway work in the cluster" || bad "encore in cluster: readyz $st, POST $made"
+    cd "$p" || return
+  else skip "encore deploy (needs Node 26+ and a non-root user)"; fi
   quiet scripts/k8s.sh down && ok "scripts/k8s.sh down deletes the cluster" || bad "k8s.sh down"
   unset KUBECONFIG K3D_CLUSTER
   cd "$here" || return
@@ -670,9 +754,9 @@ section_deploy() {
 
 which="${1:-all}"
 case "$which" in
-  all) section_core; section_security; section_python; section_django; section_flask; section_typescript; section_go; section_rust; section_deploy ;;
-  core|security|python|django|flask|typescript|go|rust|deploy) "section_$which" ;;
-  *) echo "usage: $0 [all|core|security|python|django|flask|typescript|go|rust|deploy]"; exit 2 ;;
+  all) section_core; section_security; section_python; section_django; section_flask; section_encore; section_typescript; section_go; section_rust; section_deploy ;;
+  core|security|python|django|flask|encore|typescript|go|rust|deploy) "section_$which" ;;
+  *) echo "usage: $0 [all|core|security|python|django|flask|encore|typescript|go|rust|deploy]"; exit 2 ;;
 esac
 echo
 if [ "$fails" -eq 0 ]; then echo "SELFTEST PASSED ($skips skipped)"; else echo "SELFTEST FAILED: $fails check(s), $skips skipped"; exit 1; fi

@@ -3,12 +3,12 @@
 #
 #   scripts/install-tools.sh                 common tools: gitleaks, osv-scanner, trivy, lefthook
 #   scripts/install-tools.sh cargo-deny      + extras: golangci-lint, govulncheck (go); cargo-deny,
-#                                              cargo-llvm-cov (rust); kubectl, k3d (--deploy k8s)
+#                                              cargo-llvm-cov (rust); kubectl, k3d (--deploy k8s); encore
 #
 # Every binary is checked against a SHA-256 pinned below; a mismatch aborts. Go tools are installed with
 # `go install module@version`, which the Go checksum database verifies.
 # All tools are open source and free for commercial use: gitleaks (MIT), osv-scanner (Apache-2.0),
-# trivy (Apache-2.0), lefthook (MIT), kubectl (Apache-2.0), k3d (MIT), cargo-deny and cargo-llvm-cov
+# trivy (Apache-2.0), lefthook (MIT), kubectl (Apache-2.0), k3d (MIT), the Encore CLI (MPL-2.0), cargo-deny and cargo-llvm-cov
 # (MIT/Apache-2.0), golangci-lint (GPL-3.0, run as a tool only), govulncheck (BSD-3).
 # To bump a version: change it here with the new checksums from the release's checksum file.
 set -euo pipefail
@@ -25,6 +25,7 @@ GOVULNCHECK=v1.11.0
 TRIVY=0.77.0
 KUBECTL=v1.35.12
 K3D=v5.9.0
+ENCORE=v2.0.6
 
 os=$(uname -s); arch=$(uname -m)
 case "$os-$arch" in
@@ -162,6 +163,22 @@ install_k3d() {
   chmod +x "$BIN/k3d"; mark k3d "$K3D"
 }
 
+install_encore() { # the Encore CLI (MPL-2.0); its Linux build needs glibc 2.39+ (Debian 13, Ubuntu 24.04)
+  have encore "$ENCORE" && return
+  local t s
+  case $plat in
+    linux-amd64) t=x86_64-unknown-linux-gnu; s=024c1ecb79620bad77cfa4be5deaa94c67ee3052217bef5028052d9946a4f63a ;;
+    linux-arm64) t=aarch64-unknown-linux-gnu; s=4c26fb0ef48b137c1b2f51a94a2692d3c3445682f87ee33eaf790c84455a4694 ;;
+    darwin-arm64) t=aarch64-apple-darwin; s=daafcae43a7344e53952ab0c98cd94d029a1148a202cc2dc1f350683399edd7e ;;
+    darwin-amd64) t=x86_64-apple-darwin; s=1c34ffe6b022a04e6a5d2ab349ae9e96c3d2a20d3971f86de884f6e07d02175d ;;
+  esac
+  local tgz dir; tgz=$(mktemp); dir="$PWD/.tools/encore"
+  fetch "https://github.com/encoredev/encore/releases/download/$ENCORE/encore-$t.tar.gz" "$s" "$tgz"
+  rm -rf "$dir" && mkdir -p "$dir" && tar -xzf "$tgz" -C "$dir" && rm -f "$tgz"
+  ln -sf "$dir/bin/encore" "$BIN/encore"   # the CLI finds its helpers next to its real path
+  mark encore "$ENCORE"
+}
+
 install_go_tool() { # install_go_tool <name> <module@version-path> <version>
   have "$1" "$3" && return
   command -v go >/dev/null 2>&1 || { echo "install-tools: $1 needs Go on PATH" >&2; return 1; }
@@ -175,6 +192,7 @@ install_osv
 install_trivy
 install_lefthook
 [ -d deploy/k8s ] && install_kubectl   # the gate's iac step renders the Kustomize overlays
+[ -f encore.app.json ] && install_encore   # the gate runs encore test, check and build
 for extra in "$@"; do
   case "$extra" in
     cargo-deny) install_cargo_deny ;;
@@ -183,6 +201,7 @@ for extra in "$@"; do
     govulncheck) install_go_tool govulncheck golang.org/x/vuln/cmd/govulncheck "$GOVULNCHECK" ;;
     kubectl) install_kubectl ;;
     k3d) install_k3d ;;
+    encore) install_encore ;;
     *) echo "install-tools: unknown tool '$extra'" >&2; exit 1 ;;
   esac
 done

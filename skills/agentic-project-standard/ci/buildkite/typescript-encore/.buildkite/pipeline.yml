@@ -1,0 +1,32 @@
+# Two steps: the gate that git hooks and agents run (scripts/check.sh) in a pinned container, and the
+# image build + scan, which needs the agent's Docker daemon. Encore's CLI needs glibc 2.39+ (Debian 13
+# "trixie"), and its local Postgres refuses to run as root, so the gate runs as the agent's own user.
+# Images are pinned by exact tag; Renovate (renovate.json) pins them by digest and proposes updates.
+steps:
+  - label: ":white_check_mark: check"
+    env:
+      CHECK_SKIP: image # runs in the image step below
+      DISABLE_ENCORE_TELEMETRY: "1"
+      HOME: /tmp # the agent's uid has no home directory in the image
+    command:
+      - scripts/install-tools.sh
+      - scripts/check.sh
+    plugins:
+      - docker#v5.15.0:
+          image: "node:26.15.1-trixie"
+          mount-checkout: true
+          propagate-environment: true
+          propagate-uid-gid: true # run as the agent's (non-root) user, who owns the checkout
+  - label: ":docker: image"
+    env:
+      DISABLE_ENCORE_TELEMETRY: "1"
+    command:
+      - apt-get update -qq && apt-get install -y -qq --no-install-recommends docker-cli docker-buildx jq
+      - scripts/install-tools.sh
+      - scripts/check.sh image
+    plugins:
+      - docker#v5.15.0:
+          image: "node:26.15.1-trixie"
+          mount-checkout: true
+          propagate-environment: true
+          volumes: ["/var/run/docker.sock:/var/run/docker.sock"] # builds on the agent's Docker daemon

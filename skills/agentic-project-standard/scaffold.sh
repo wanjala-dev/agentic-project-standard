@@ -5,8 +5,9 @@
 #   scaffold.sh                              interactive: asks for the essentials
 #   scaffold.sh [options] <dir>
 #     --lang      python | typescript | go | rust | none        (default: python)
-#     --framework none | django | flask (python): a runnable app on the framework   (default: none)
-#                 django brings the postgres and celery add-ons, Valkey (Redis-compatible) and gunicorn
+#     --framework none | django | flask (python) | encore (typescript): a runnable app on the framework
+#                 django brings the postgres and celery add-ons, Valkey (Redis-compatible) and gunicorn;
+#                 encore is Encore v2, self-hosted (never Encore Cloud), with Express and Postgres
 #     --addons    comma list: celery (python only), postgres (any); django = --framework django
 #     --profile   prototype | service | product                 (default: service)
 #     --ci        github | gitlab | buildkite | none            (default: github)
@@ -91,6 +92,7 @@ if [ -z "$target" ] || $interactive; then   # interactive (answers read from std
     ask framework "Framework" "none" none django flask
     ask addons "Python add-ons (comma list, or 'none')" "none"
   else
+    [ "$lang" = typescript ] && ask framework "Framework" "none" none encore
     ask addons "Add-ons: postgres, or 'none'" "none"
   fi
   [ "$addons" = none ] && addons=""
@@ -102,10 +104,11 @@ if [ -z "$target" ] || $interactive; then   # interactive (answers read from std
 fi
 
 framework="${framework:-none}"
-in_list "$framework" none django flask || die "unknown --framework '$framework' (none, django, flask)"
+in_list "$framework" none django flask encore || die "unknown --framework '$framework' (none, django, flask, encore)"
 if [ "$framework" != none ]; then
-  [ -z "$lang" ] || [ "$lang" = python ] || die "--framework $framework needs --lang python"
-  lang=python
+  case "$framework" in django|flask) fwlang=python ;; encore) fwlang=typescript ;; esac
+  [ -z "$lang" ] || [ "$lang" = "$fwlang" ] || die "--framework $framework needs --lang $fwlang"
+  lang=$fwlang
 fi
 lang="${lang:-python}"; profile="${profile:-service}"; ci="${ci:-github}"; agents="${agents:-all}"; deploy="${deploy:-none}"
 in_list "$lang" $LANGS || die "unknown --lang '$lang' (choose: $LANGS)"
@@ -140,8 +143,9 @@ done
 
 # Django is a full service: its rules and migration tests (the django add-on), Postgres, and Celery.
 implied=()
-if [ "$framework" = django ]; then
-  for a in django postgres celery; do
+if [ "$framework" = django ] || [ "$framework" = encore ]; then
+  needed="django postgres celery"; [ "$framework" = encore ] && needed="postgres"   # the Encore starter declares a database
+  for a in $needed; do
     in_list "$a" ${addon_list[@]+"${addon_list[@]}"} || { addon_list+=("$a"); [ "$a" = django ] || implied+=("$a"); }
   done
 fi
@@ -159,7 +163,7 @@ done
 # ---- copy ----------------------------------------------------------------------------------
 copied=(); skipped=(); omit=()
 skip_arch=false; [ "$profile" = prototype ] && skip_arch=true
-fwdir="$here/stacks/python/frameworks/$framework"
+fwdir="$here/stacks/$lang/frameworks/$framework"
 # A framework replaces some stack files outright (the stdlib server); they're listed in its omit file.
 if [ "$framework" != none ] && [ -f "$fwdir/omit" ]; then while IFS= read -r l; do [ -n "$l" ] && omit+=("$l"); done < "$fwdir/omit"; fi
 copy_tree() {
@@ -189,7 +193,7 @@ copy_file() { # copy_file <src> <dest-rel>
 if [ "$framework" != none ]; then
   for a in ${addon_list[@]+"${addon_list[@]}"}; do copy_tree "$fwdir/with-$a/files"; done
   copy_tree "$fwdir/files"
-  copy_tree "$here/stacks/python/frameworks/_wsgi/files"
+  [ "$lang" = python ] && copy_tree "$here/stacks/python/frameworks/_wsgi/files"
 fi
 [ "$lang" != none ] && copy_tree "$here/stacks/$lang/files"
 for a in ${addon_list[@]+"${addon_list[@]}"}; do copy_tree "$here/stacks/python/addons/$a/files"; done
@@ -200,11 +204,14 @@ if [ "$deploy" = k8s ]; then
   copy_tree "$here/starter/deploy-k8s"
   in_list postgres ${addon_list[@]+"${addon_list[@]}"} && copy_tree "$here/starter/deploy-k8s-postgres"
   [ "$framework" = django ] && copy_tree "$here/starter/deploy-k8s-django"
+  [ "$framework" = encore ] && copy_tree "$here/starter/deploy-k8s-encore"
 fi
 for a in ${agent_list[@]+"${agent_list[@]}"}; do [ "$a" != claude ] && copy_tree "$here/starter/agents/$a"; done
 
 # CI: one small pipeline file per provider; they all call scripts/check.sh.
 if [ "$ci" != none ]; then
+  # A framework can override the language's pipeline (ci/<ci>/<lang>-<framework>/); copied first, so it wins.
+  [ "$framework" != none ] && [ -d "$here/ci/$ci/$lang-$framework" ] && copy_tree "$here/ci/$ci/$lang-$framework"
   copy_tree "$here/ci/$ci/$lang"
   [ "$ci" != github ] && copy_file "$here/ci/renovate/renovate.json" "renovate.json"   # Dependabot is GitHub-only
 fi
@@ -213,7 +220,7 @@ for doc in AGENTS.md CLAUDE.md; do copy_file "$here/templates/$doc" "$doc"; done
 for r in "$here"/templates/rules/*.md; do copy_file "$r" ".claude/rules/$(basename "$r")"; done
 [ "$lang" != none ] && copy_file "$here/stacks/$lang/RULES.md" ".claude/rules/$lang.md"
 for a in ${addon_list[@]+"${addon_list[@]}"}; do copy_file "$here/stacks/python/addons/$a/RULES.md" ".claude/rules/$a.md"; done
-[ "$framework" = flask ] && copy_file "$fwdir/RULES.md" ".claude/rules/flask.md"
+case "$framework" in flask|encore) copy_file "$fwdir/RULES.md" ".claude/rules/$framework.md" ;; esac
 copy_file "$here/templates/architecture-summary.md" "docs/architecture/README.md"
 copy_file "$here/templates/adr.md" "docs/adr/template.md"
 $dry || mkdir -p "$target"/docs/{adr,architecture,plans,runbooks,reference}
@@ -252,13 +259,14 @@ if ! $dry; then
   subst package.json __PROJECT_NAME__ "$name"
   subst config/settings/base.py __PROJECT_NAME__ "$name"
   if [ "$lang" = go ]; then for f in ${copied[@]+"${copied[@]}"}; do case "$f" in *.go|go.mod|.golangci.yml) subst "$f" __GO_MODULE__ "$gomod" ;; esac; done; fi
-  for f in ${copied[@]+"${copied[@]}"}; do case "$f" in scripts/container.sh|scripts/k8s.sh|compose.yml|deploy/*.yaml|docs/runbooks/*.md) subst "$f" __K8S_NAME__ "$k8s_name" ;; esac; done
+  for f in ${copied[@]+"${copied[@]}"}; do case "$f" in scripts/container.sh|scripts/k8s.sh|scripts/encore-infra.sh|compose.yml|deploy/*.yaml|deploy/*.json|docs/runbooks/*.md) subst "$f" __K8S_NAME__ "$k8s_name" ;; esac; done
   # Overlays list every optional component; keep the ones this project has.
   if [ "$deploy" = k8s ]; then
     for o in local prod; do
       ko="deploy/k8s/overlays/$o/kustomization.yaml"
       in_list postgres ${addon_list[@]+"${addon_list[@]}"} || drop_lines "$ko" 'components/postgres-local'
       [ "$framework" = django ] || { drop_lines "$ko" 'components/valkey-local'; drop_lines "$ko" 'components/celery'; drop_lines "$ko" 'components/django'; }
+      [ "$framework" = encore ] || { drop_lines "$ko" 'components/encore'; drop_lines "$ko" '# encore'; }
       if was_copied "$ko" && ! grep -q '\.\./components/' "$target/$ko"; then drop_lines "$ko" '^components:'; fi
     done
   fi
@@ -292,7 +300,7 @@ if ! $dry; then
   subst AGENTS.md "<Language + framework + versions, database, queue, frontend, infra target. Link the stack ADR.>" \
     "Scaffolded as: $stack_line (CI: $ci, deploy: $deploy). <Add versions, database, queue, frontend, infra target; link the stack ADR.>"
   if $ddd; then subst AGENTS.md ' <!--ddd-->' ''; else drop_lines AGENTS.md '<!--ddd-->'; fi
-  [ "$lang" = none ] && drop_lines AGENTS.md 'scripts/new-module.sh'
+  { [ "$lang" = none ] || [ "$framework" = encore ]; } && drop_lines AGENTS.md 'scripts/new-module.sh'
   subst docs/architecture/README.md __STANDARD_VERSION__ "$version"
   subst docs/architecture/README.md __PUBLIC_API__ "$public_api"
   subst docs/architecture/README.md __ARCH_TESTS__ "$arch_dir"
@@ -346,13 +354,22 @@ case "$lang" in
               esac
               [ "$framework" = django ] && next+=("Run it: docker compose up -d --wait && uv run python manage.py migrate && uv run python -m config.main   (worker: uv run python -m config.main worker)")
               [ "$framework" = flask ] && next+=("Run it: uv run python -m config.main   (http://localhost:8080/healthz)") ;;
-  typescript) next+=("npm install && scripts/install-tools.sh && scripts/check.sh   (commit package-lock.json)") ;;
+  typescript) if [ "$framework" = encore ]; then
+                next+=("npm install && (cd services/api && npm install) && scripts/install-tools.sh && scripts/check.sh   (commit both package-lock.json files)")
+                next+=("Run it: DISABLE_ENCORE_TELEMETRY=1 .tools/bin/encore run   (Encore starts Postgres itself; no Docker, no account)")
+              else
+                next+=("npm install && scripts/install-tools.sh && scripts/check.sh   (commit package-lock.json)")
+              fi ;;
   go)         next+=("scripts/install-tools.sh golangci-lint govulncheck && scripts/check.sh   (module: $gomod)") ;;
   rust)       next+=("scripts/install-tools.sh cargo-deny cargo-llvm-cov && scripts/check.sh") ;;
   none)       next+=("scripts/install-tools.sh, then add your stack's steps to scripts/check.sh") ;;
 esac
 if [ "$lang" != none ]; then
-  next+=("Container: scripts/container.sh build, then docker run --rm -p 8080:8080 $k8s_name:dev (contract: docs/runbooks/runtime.md)")
+  if [ "$framework" = encore ]; then
+    next+=("Container: scripts/container.sh build (the Encore image + the migrations image; self-hosting: docs/runbooks/encore.md)")
+  else
+    next+=("Container: scripts/container.sh build, then docker run --rm -p 8080:8080 $k8s_name:dev (contract: docs/runbooks/runtime.md)")
+  fi
 fi
 if [ "$lang" = python ] && [ "$pyver" != 3.14 ]; then
   next+=("Pin the Dockerfile's base image: docker buildx imagetools inspect python:$pyver-slim-bookworm, then add @sha256:<digest> to both FROM lines")
@@ -385,7 +402,7 @@ $dry && echo "DRY RUN: nothing written."
 echo "Scaffolded '$name' ($stack_line, $profile, ci: $ci, deploy: $deploy) into $target"
 echo "  copied:  ${#copied[@]} files"
 [ -n "${git_note:-}" ] && echo "  git:     $git_note"
-[ "${#implied[@]}" -gt 0 ] && echo "  added for $framework: ${implied[*]} (a $framework service needs them)"
+[ "${#implied[@]}" -gt 0 ] && echo "  added for $framework: ${implied[*]} (the $framework starter needs them)"
 if [ "${#skipped[@]}" -gt 0 ]; then
   echo "  SKIPPED (already exist, merge by hand):"
   printf '    %s\n' "${skipped[@]}"

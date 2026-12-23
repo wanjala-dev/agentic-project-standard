@@ -1,0 +1,9 @@
+# Local cluster only: the key the gateway signs service calls with. A throwaway value for a local
+# cluster; in production put ENCORE_SERVICE_AUTH_KEY in Secret "__K8S_NAME__-secrets" from your secret manager.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+secretGenerator:
+  - name: __K8S_NAME__-secrets
+    behavior: merge
+    literals:
+      - ENCORE_SERVICE_AUTH_KEY=local-cluster-only-not-a-secret-key-0123456789

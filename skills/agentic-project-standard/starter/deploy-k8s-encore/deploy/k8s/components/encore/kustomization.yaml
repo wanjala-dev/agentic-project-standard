@@ -1,0 +1,33 @@
+# Encore self-hosting (never Encore Cloud). The app image reads its infrastructure config (databases,
+# gateway routes and hosts, CORS) from the file ENCORE_INFRA_CONFIG_PATH names: each overlay generates
+# ConfigMap __K8S_NAME__-encore-infra from its encore-infra.json (scripts/encore-infra.sh). The image doesn't run
+# migrations: the migrate Job runs the migrations image (golang-migrate) instead of the app.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target: { kind: Deployment, name: __K8S_NAME__ }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value: { name: encore-infra, configMap: { name: __K8S_NAME__-encore-infra } }
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value: { name: encore-infra, mountPath: /etc/encore, readOnly: true }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: ENCORE_INFRA_CONFIG_PATH, value: /etc/encore/infra.json }
+      # Encore's supervisor and gateway run beside Node: about 165 MiB under light load, measured.
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: "1", memory: 512Mi } }
+  - target: { kind: Job, name: __K8S_NAME__-migrate }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/image
+        value: app-migrate
+      - op: replace
+        path: /spec/template/spec/containers/0/args
+        value: [-path=/migrations/api, -database=$(DATABASE_URL), up]
+      - op: add
+        path: /spec/template/spec/containers/0/env
+        value: [{ name: DATABASE_URL, valueFrom: { secretKeyRef: { name: __K8S_NAME__-secrets, key: DATABASE_URL } } }]

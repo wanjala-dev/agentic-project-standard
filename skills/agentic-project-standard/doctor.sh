@@ -138,6 +138,8 @@ if [ -f Dockerfile ]; then
   else add images-pinned pass "Dockerfile base images are pinned by digest"; fi
   if grep -qE '^USER +([1-9][0-9]*)(:[0-9]+)? *$' Dockerfile; then add image-user pass "the image runs as a numeric non-root user"
   else add image-user fail "the Dockerfile doesn't end with a numeric non-root USER" "Add 'USER 65532:65532' (or the base image's numeric non-root uid) so Kubernetes can enforce runAsNonRoot."; fi
+elif [ -f encore.app.json ]; then
+  add container pass "Encore builds the service image (encore build docker; base image in encore.service.json)"
 elif [ "$lang" != none ]; then
   add container warn "no Dockerfile" "Re-run '$scaffold_cmd' to add the stack's Dockerfile and docs/runbooks/runtime.md."
 fi

@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        section: [core, security, python, django, flask, typescript, go, rust, deploy]
+        section: [core, security, python, django, flask, encore, typescript, go, rust, deploy]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,7 +30,7 @@ jobs:
         with:
           version: "0.14.0"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: matrix.section == 'typescript'
+        if: contains(fromJSON('["typescript", "encore", "deploy"]'), matrix.section)
         with:
           node-version: "26.15.1"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

@@ -1,0 +1,17 @@
+{
+  "metadata": { "env_name": "local", "env_type": "production" },
+  "sql_servers": [
+    {
+      "host": "postgres:5432",
+      "tls_config": { "disabled": true },
+      "databases": {
+        "api": { "name": "app", "username": "app", "password": { "$env": "DATABASE_PASSWORD" }, "max_connections": 10 }
+      }
+    }
+  ],
+  "gateways": { "public": { "origins": ["http://localhost:8080", "*"] } },
+  "cors": {
+    "allow_origins_with_credentials": ["http://localhost:3000"],
+    "allow_origins_without_credentials": ["http://localhost:3000"]
+  }
+}

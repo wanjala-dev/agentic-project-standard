@@ -1,0 +1,45 @@
+# Two jobs: the gate that git hooks and agents run (scripts/check.sh), and the image build + scan,
+# which needs a Docker daemon. Encore's CLI needs glibc 2.39+ (Debian 13 "trixie"), and its local
+# Postgres (encore test, encore check) refuses to run as root, so the gate runs as the image's node user.
+# Images are pinned by exact tag; Renovate (renovate.json) pins them by digest and proposes updates.
+stages: [check]
+
+check:
+  stage: check
+  image:
+    name: node:26.15.1-trixie
+    docker:
+      user: node # needs GitLab 16.7+ with the Docker executor
+  variables:
+    GIT_DEPTH: "0" # full history, so the secret scan covers every commit
+    CHECK_SKIP: image # runs in the image job below
+    DISABLE_ENCORE_TELEMETRY: "1"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  before_script:
+    - scripts/install-tools.sh
+  script:
+    - scripts/check.sh
+
+# Builds the service image (encore build docker) and the migrations image, scans both with trivy, and
+# checks the committed infra configs (scripts/container.sh scan). Docker-in-Docker needs a runner with
+# privileged mode enabled; if yours can't, run this step on a host that has Docker.
+image:
+  stage: check
+  image: node:26.15.1-trixie
+  services: [docker:29.10.2-dind]
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: /certs/client
+    DISABLE_ENCORE_TELEMETRY: "1"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends docker-cli docker-buildx jq
+    - scripts/install-tools.sh
+  script:
+    - scripts/check.sh image

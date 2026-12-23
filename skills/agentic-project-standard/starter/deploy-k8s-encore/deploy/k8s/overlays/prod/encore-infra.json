@@ -1,0 +1,110 @@
+{
+  "$schema": "https://encore.dev/schemas/v2/infra.schema.json",
+  "auth": [
+    {
+      "id": 1,
+      "key": {
+        "$env": "ENCORE_SERVICE_AUTH_KEY"
+      },
+      "type": "key"
+    }
+  ],
+  "cors": {
+    "allow_origins_with_credentials": [
+      "https://app.example.com"
+    ],
+    "allow_origins_without_credentials": [
+      "https://app.example.com"
+    ]
+  },
+  "gateways": {
+    "public": {
+      "origins": [
+        "https://api.example.com",
+        "*"
+      ],
+      "routes": [
+        {
+          "methods": [],
+          "path": "/api/{*rest}",
+          "service": "api"
+        },
+        {
+          "methods": [],
+          "path": "/healthz",
+          "service": "api"
+        },
+        {
+          "methods": [],
+          "path": "/readyz",
+          "service": "api"
+        }
+      ]
+    }
+  },
+  "hosted_gateways": [
+    "public"
+  ],
+  "hosted_services": [
+    "api"
+  ],
+  "metadata": {
+    "app_id": "",
+    "env_name": "prod",
+    "env_type": "production"
+  },
+  "service_discovery": {
+    "api": {
+      "auth": [
+        {
+          "id": 1,
+          "key": {
+            "$env": "ENCORE_SERVICE_AUTH_KEY"
+          },
+          "type": "key"
+        }
+      ],
+      "base_url": "http://api:8080"
+    }
+  },
+  "services": {
+    "api": {
+      "routes": [
+        {
+          "endpoint": {
+            "exposed_on": [
+              "public"
+            ],
+            "name": "api"
+          },
+          "methods": [
+            "DELETE",
+            "GET",
+            "HEAD",
+            "OPTIONS",
+            "PATCH",
+            "POST",
+            "PUT",
+            "TRACE"
+          ],
+          "path": "/{*rest}"
+        }
+      ]
+    }
+  },
+  "sql_servers": [
+    {
+      "databases": {
+        "api": {
+          "max_connections": 20,
+          "name": "app",
+          "password": {
+            "$env": "DATABASE_PASSWORD"
+          },
+          "username": "app"
+        }
+      },
+      "host": "db.example.internal:5432"
+    }
+  ]
+}

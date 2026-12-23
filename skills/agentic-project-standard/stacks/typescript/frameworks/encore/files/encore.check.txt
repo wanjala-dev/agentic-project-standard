@@ -1,0 +1,4 @@
+# `encore check` boots the app on fresh local infrastructure and runs these through the public gateway.
+curl /healthz
+curl /readyz
+curl /api/notes

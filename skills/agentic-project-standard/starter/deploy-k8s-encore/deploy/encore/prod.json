@@ -1,0 +1,16 @@
+{
+  "metadata": { "env_name": "prod", "env_type": "production" },
+  "sql_servers": [
+    {
+      "host": "db.example.internal:5432",
+      "databases": {
+        "api": { "name": "app", "username": "app", "password": { "$env": "DATABASE_PASSWORD" }, "max_connections": 20 }
+      }
+    }
+  ],
+  "gateways": { "public": { "origins": ["https://api.example.com", "*"] } },
+  "cors": {
+    "allow_origins_with_credentials": ["https://app.example.com"],
+    "allow_origins_without_credentials": ["https://app.example.com"]
+  }
+}
