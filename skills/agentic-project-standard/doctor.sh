@@ -34,7 +34,7 @@ if [ -f .agentic-standard.json ]; then
 fi
 if [ -z "$lang" ] || [ "$lang" = none ]; then
   if [ -f pyproject.toml ]; then lang=python; elif [ -f package.json ]; then lang=typescript
-  elif [ -f go.mod ]; then lang=go; elif [ -f Cargo.toml ]; then lang=rust; else lang="${lang:-none}"; fi
+  elif [ -f go.mod ]; then lang=go; elif [ -f Cargo.toml ]; then lang=rust; elif [ -f Gemfile ]; then lang=ruby; else lang="${lang:-none}"; fi
 fi
 scaffold_cmd="scaffold.sh --lang $lang ."
 
@@ -100,7 +100,8 @@ nonexec=$(find .claude/hooks -name '*.sh' ! -name '_lib.sh' ! -perm -u+x 2>/dev/
 if [ "$profile" = prototype ]; then add arch-tests skip "prototype profile: architecture tests not required"
 else
   case "$lang" in
-    python|typescript) adir=tests/architecture ;; go) adir=internal/architecture ;; rust) adir=crates/architecture ;; *) adir="" ;;
+    python|typescript) adir=tests/architecture ;; go) adir=internal/architecture ;; rust) adir=crates/architecture ;;
+    ruby) adir=test/architecture ;; *) adir="" ;;
   esac
   if [ -z "$adir" ]; then add arch-tests warn "no language stack detected, so no architecture tests to check" "See the standard's architecture-tests.md for how to write them for your stack."
   elif [ -d "$adir" ]; then add arch-tests pass "architecture tests are present ($adir)"
@@ -109,7 +110,7 @@ fi
 
 # ---- dependencies and pins ---------------------------------------------------------------
 case "$lang" in
-  python) lock=uv.lock ;; typescript) lock=package-lock.json ;; rust) lock=Cargo.lock ;; *) lock="" ;;
+  python) lock=uv.lock ;; typescript) lock=package-lock.json ;; rust) lock=Cargo.lock ;; ruby) lock=Gemfile.lock ;; *) lock="" ;;
 esac
 if [ -n "$lock" ]; then
   alt=""; [ "$lang" = typescript ] && { [ -f pnpm-lock.yaml ] && alt=pnpm-lock.yaml; [ -f yarn.lock ] && alt=yarn.lock; }
@@ -118,7 +119,7 @@ if [ -n "$lock" ]; then
     f="${alt:-$lock}"; [ -f "$lock" ] && f="$lock"
     if git ls-files --error-unmatch "$f" >/dev/null 2>&1 || ! git rev-parse --git-dir >/dev/null 2>&1; then add lockfile pass "lockfile is committed ($f)"
     else add lockfile fail "$f exists but is not committed" "git add $f"; fi
-  else add lockfile fail "no lockfile ($lock)" "Create it (python: uv lock; typescript: npm install) and commit it."; fi
+  else add lockfile fail "no lockfile ($lock)" "Create it (python: uv lock; typescript: npm install; ruby: bundle lock) and commit it."; fi
 fi
 unpinned=$(grep -rhoE 'uses: +[^ #]+@[^ #]+' .github/workflows 2>/dev/null | grep -vE '@[0-9a-f]{40}$' | grep -v 'uses: *\./' | sort -u | tr '\n' ' ')
 if [ -d .github/workflows ]; then
@@ -130,10 +131,8 @@ if [ -n "$latest" ]; then add no-latest fail "unpinned or :latest container imag
 else add no-latest pass "no :latest container images"; fi
 # ---- containers and deploy ---------------------------------------------------------------
 if [ -f Dockerfile ]; then
-  stages=$(sed -nE 's/^FROM .* AS ([A-Za-z0-9_.-]+).*//Ip' Dockerfile | tr '
-' '|')
-  nodigest=$(grep -E '^FROM ' Dockerfile | awk '{print $2}' | grep -v '@sha256:' | grep -vxE "scratch|${stages%|}" | sort -u | tr '
-' ' ')
+  stages=$(sed -nE 's/^FROM .* AS ([A-Za-z0-9_.-]+).*/\1/Ip' Dockerfile | tr '\n' '|')   # FROM <stage> is not an image
+  nodigest=$(grep -E '^FROM ' Dockerfile | awk '{print $2}' | grep -v '@sha256:' | grep -vxE "scratch|${stages%|}" | sort -u | tr '\n' ' ')
   if [ -n "$nodigest" ]; then add images-pinned warn "Dockerfile base images without a digest: $nodigest" "Pin each FROM by tag and digest (docker buildx imagetools inspect <image:tag> prints it); the update bot bumps both."
   else add images-pinned pass "Dockerfile base images are pinned by digest"; fi
   if grep -qE '^USER +([1-9][0-9]*)(:[0-9]+)? *$' Dockerfile; then add image-user pass "the image runs as a numeric non-root user"

@@ -272,6 +272,14 @@ modules = ["src.billing.infrastructure", "src.identity.infrastructure"]
   visibility) and Cargo forbids crate cycles. `crates/architecture/` tests what the compiler can't:
   layering inside a module crate (`crate::infrastructure` from `domain`…), internals not exposed as
   `pub mod`, no IO crates in the domain, and an innermost shared kernel.
+- **Ruby (Rails):** Ruby has no imports; code reaches other code by naming constants, autoloaded
+  by Zeitwerk (file path = constant name). `test/architecture/scan.rb` parses files with Prism (no app
+  code loaded) and resolves each constant reference lexically, innermost scope first, against the
+  constants `app/modules` defines; an unresolved name is external (core, a gem, Rails). The tests then
+  apply the same rules: a pure domain, application ≠ infrastructure (providers excepted), other modules
+  only through `app/modules/<module>.rb`, no module cycles, and the §3 layout. Guard tests check the
+  resolver. The gate's `zeitwerk:check` makes sure every file defines the constant its path names, which
+  the resolver relies on.
 - **Java/Kotlin:** ArchUnit expresses all of the above directly.
 
 ## 5. Wiring

@@ -1,0 +1,31 @@
+# House style: RuboCop with the Rails, Minitest and Performance plugins. Security cops are on by default.
+plugins:
+  - rubocop-rails
+  - rubocop-minitest
+  - rubocop-performance
+
+AllCops:
+  TargetRubyVersion: 4.0
+  NewCops: enable
+  Exclude:
+    - bin/**/*
+    - db/schema.rb
+    - vendor/**/*
+    - tmp/**/*
+    - node_modules/**/*
+
+Style/Documentation:
+  Enabled: false   # module and class comments are written where they say something, not by rule
+Style/StringLiterals:
+  EnforcedStyle: double_quotes
+Layout/LineLength:
+  Max: 120
+Metrics/MethodLength:
+  Max: 15
+Rails/RakeEnvironment:
+  Enabled: false
+
+# The architecture tests are plain Ruby (they load no application code), so no Rails extensions there.
+Rails:
+  Exclude:
+    - test/architecture/**/*

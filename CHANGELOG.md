@@ -4,6 +4,39 @@ Projects record the version they were scaffolded from in `.agentic-standard.json
 warns when a project is behind. To upgrade a project: read the entries since its version, re-run the
 scaffold (it never overwrites) and merge the files it lists as skipped, then update the version stamp.
 
+## 0.8.0
+- **`--framework rails` (or `--lang ruby`): a Rails API on Postgres.** Ruby 4.0, Rails 8.1 with only the
+  frameworks the app loads (no Action Text, Cable, Mailbox or Storage). Laid out per architecture.md §3:
+  modules in `app/modules/<module>/` with a public `app/modules/<module>.rb`; Active Record classes in the
+  module's `infrastructure/repositories/`, beside the repository that maps them to domain values; tests in
+  `test/modules/<module>/{unit,integration}`. A `notes` module shows every layer.
+- **Ruby architecture tests** (`test/architecture/`): Prism resolves every constant a file names, lexically
+  as Ruby does, and the tests fail on a domain that names Active Record or Rails, an application layer
+  that names its own infrastructure, a reference into another module's internals, a cycle between
+  modules, or a layer or file name §3 doesn't list. Guard tests check the resolver itself.
+- **Gate:** RuboCop (Rails, Minitest, Performance; Security cops on), `zeitwerk:check`, the architecture
+  tests, Minitest + SimpleCov (80% floor) on real Postgres, a check that `db/schema.rb` matches the
+  migrations, then security, iac and image. Brakeman is left out: its license requires a paid license for
+  commercial use.
+- **Image:** Ruby slim, non-root, read-only root, bootsnap precompiled; `web` (Puma, JSON logs, drained
+  SIGTERM) and `migrate` (waits for the database, then `db:migrate`). Production fails at boot without
+  `DATABASE_URL`, `SECRET_KEY_BASE` or `ALLOWED_HOSTS`; health checks skip the host check and HTTPS
+  redirect so probes work by pod IP.
+- **`--deploy k8s` for Rails:** a local-only component with `SECRET_KEY_BASE` and `ALLOWED_HOSTS`.
+- **Django: Swagger UI and ReDoc out of the box** at `/api/docs/` and `/api/redoc/`, for the OpenAPI 3
+  schema at `/api/schema/`. Their assets ship with the app (drf-spectacular-sidecar) and WhiteNoise serves
+  them from gunicorn; `collectstatic` runs when the image is built.
+- **Fix (Django): the API schema was titled "demo API"** in every project. It now uses the project name,
+  and a core self-test scaffolds every stack, framework and CI under one name and fails on any leftover
+  template placeholder or sample name.
+- **Fix (Django and Rails CI): no database in the generated pipelines.** Django's tests need Postgres, but
+  its GitHub, GitLab and Buildkite pipelines had none, so a new Django project's CI failed. Framework CI
+  variants (`ci/<ci>/python-django/`, `ci/<ci>/ruby/`) run the gate beside a pinned Postgres service
+  (Buildkite: `.buildkite/compose.ci.yml`).
+- **Fix (doctor): a multi-stage `FROM <stage>` was reported as an unpinned base image.** The stage-name
+  extraction had a corrupted replacement; it now ignores stage names as intended.
+- **doctor** recognizes Ruby projects (Gemfile, `test/architecture/`, Gemfile.lock).
+
 ## 0.7.0
 - **`--framework encore` (TypeScript): Encore v2, self-hosted only.** No Encore Cloud or Encore
   Platform; every script runs the CLI with telemetry off. The starter is an `api` service (Express) with

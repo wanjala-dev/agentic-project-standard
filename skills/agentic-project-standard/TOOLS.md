@@ -59,7 +59,9 @@ for the same reason every other tool does: a pinned binary can't change under yo
 ## Frameworks (Python)
 | Tool | Used for | License |
 |---|---|---|
-| Django, djangorestframework, drf-spectacular | Web framework, REST API, OpenAPI schema | BSD-3-Clause |
+| Django, djangorestframework, drf-spectacular | Web framework, REST API, OpenAPI 3 schema | BSD-3-Clause |
+| drf-spectacular-sidecar | Swagger UI and ReDoc assets, served by the app (no CDN) | BSD-3-Clause (Swagger UI Apache-2.0, ReDoc MIT) |
+| WhiteNoise | Serves static files from gunicorn | MIT |
 | django-cors-headers, django-storages | CORS, S3 file storage | MIT / BSD-3-Clause |
 | Flask, Werkzeug | Web framework | BSD-3-Clause |
 | gunicorn | WSGI server | MIT |
@@ -74,6 +76,26 @@ for the same reason every other tool does: a pinned binary can't change under yo
 and AGPL as an option since 8.0). Valkey is the Linux Foundation fork of the last BSD-licensed Redis and
 speaks the same protocol, so redis-py, Celery and Django's Redis cache work unchanged. In production any
 Redis-compatible service works (a managed Valkey or Redis).
+
+**drf-spectacular, not drf-yasg.** drf-yasg generates Swagger/OpenAPI 2.0 only, and its own README
+points to drf-spectacular for OpenAPI 3.0.
+
+## Frameworks (Ruby)
+| Tool | Used for | License |
+|---|---|---|
+| Ruby | Language | Ruby License / BSD-2-Clause |
+| Rails (railties, Active Record, Action Pack, Active Job) | Web framework | MIT |
+| Puma | HTTP server | BSD-3-Clause |
+| pg | Postgres driver | BSD-2-Clause |
+| bootsnap | Boot cache | MIT |
+| RuboCop, rubocop-rails, rubocop-minitest, rubocop-performance | Lint and format | MIT |
+| Minitest, SimpleCov | Tests and coverage | MIT |
+| Prism | Ruby's parser, used by the architecture tests | MIT |
+| [ruby/setup-ruby](https://github.com/ruby/setup-ruby) | Ruby in GitHub Actions | MIT |
+
+**Not included: Brakeman.** Its license (Brakeman Public Use License) requires a paid license for
+commercial use, so the standard doesn't ship it. RuboCop's Security cops run in the gate; osv-scanner
+checks Gemfile.lock for known-vulnerable gems.
 
 ## Frameworks (TypeScript)
 | Tool | Used for | License |

@@ -1,0 +1,28 @@
+#!/bin/sh
+# The image's commands (docs/runbooks/runtime.md): `web` (the default) serves HTTP on $PORT; `migrate` applies
+# pending migrations and exits, run once per deploy by the migrate Job, never by the web process.
+set -eu
+
+# A new pod's traffic can be refused until the database is up and the NetworkPolicy has caught up with the
+# pod: wait for the database's port (MIGRATE_WAIT_SECONDS, default 60) instead of failing on the first try.
+wait_for_database() {
+  ruby -rsocket -ruri -e '
+    url = URI(ENV.fetch("DATABASE_URL"))
+    deadline = Time.now + Integer(ENV.fetch("MIGRATE_WAIT_SECONDS", "60"))
+    delay = 0.25
+    begin
+      Socket.tcp(url.host, url.port || 5432, connect_timeout: 3).close
+    rescue SystemCallError, SocketError => e
+      abort "migrate: #{url.host}:#{url.port || 5432} not reachable: #{e.message}" if Time.now > deadline
+      warn "migrate: waiting for #{url.host}:#{url.port || 5432} (#{e.class})"
+      sleep delay
+      delay = [delay * 2, 5].min
+      retry
+    end'
+}
+
+case "${1:-web}" in
+  web)     exec bundle exec puma -C config/puma.rb ;;
+  migrate) wait_for_database && exec bin/rails db:migrate ;;
+  *)       exec "$@" ;;
+esac

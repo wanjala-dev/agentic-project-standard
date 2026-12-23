@@ -10,9 +10,11 @@ dependencies = [
     "django-storages[s3]>=1.14,<2",
     "djangorestframework>=3.18,<4",
     "drf-spectacular>=0.30,<0.31",
+    "drf-spectacular-sidecar>=2026.10,<2027",  # Swagger UI and ReDoc assets, served by the app (no CDN)
     "gunicorn>=27,<28",
     "psycopg[binary]>=3.3,<4",
-    "redis>=8.2,<9",  # client for Valkey (Redis-compatible): Celery broker + Django cache
+    "redis>=8.2,<9",
+    "whitenoise>=6.12,<7",  # serves static files (the API docs' assets) from gunicorn  # client for Valkey (Redis-compatible): Celery broker + Django cache
 ]
 
 [dependency-groups]

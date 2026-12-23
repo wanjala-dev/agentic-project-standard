@@ -13,6 +13,7 @@ components:
   - ../../components/django-local
   - ../../components/encore
   - ../../components/encore-local
+  - ../../components/rails-local
 images:
   - name: app-migrate   # encore
     newName: __K8S_NAME__-migrate   # encore

@@ -1,0 +1,25 @@
+# Local dependencies only: the app runs on your machine (or in k3d with --deploy k8s).
+#   docker compose up -d --wait     then use the URLs in .env.example
+# Bound to 127.0.0.1, so they aren't reachable from your network. These credentials are for these
+# throwaway local services only. Images are pinned by tag and digest.
+name: __K8S_NAME__
+services:
+  postgres:
+    image: pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d  # Postgres 18 + pgvector
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: local-only
+      POSTGRES_DB: app
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: on first boot the image runs a socket-only server while it initializes, so a socket check
+      # passes before the database accepts connections.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "app"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  pgdata:

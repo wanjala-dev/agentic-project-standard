@@ -54,15 +54,18 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.auth",
     "django.contrib.postgres",  # full-text search (SearchVector/SearchQuery + GIN indexes), ArrayField
+    "django.contrib.staticfiles",  # the API docs' assets (drf-spectacular-sidecar), served by WhiteNoise
     "corsheaders",
     "rest_framework",
     "drf_spectacular",
+    "drf_spectacular_sidecar",
     *persistence_apps(),
 ]
 
 MIDDLEWARE = [
     "config.health.HealthCheckMiddleware",  # first: probes must not depend on host or HTTPS checks
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",  # static files, right after the security headers
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -123,7 +126,27 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 50,
     "UNAUTHENTICATED_USER": None,
 }
-SPECTACULAR_SETTINGS = {"TITLE": "demo API", "VERSION": "0.1.0", "SERVE_INCLUDE_SCHEMA": False}
+# The API contract: an OpenAPI 3 schema generated from the views (/api/schema/), browsable at /api/docs/
+# (Swagger UI) and /api/redoc/ (ReDoc). The docs' JavaScript and CSS ship with the app (sidecar): no CDN.
+SPECTACULAR_SETTINGS = {
+    "TITLE": "__PROJECT_NAME__ API",
+    "VERSION": "0.1.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    "REDOC_DIST": "SIDECAR",
+}
+
+# Templates: only the API docs pages render HTML.
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "APP_DIRS": True,
+        "OPTIONS": {"context_processors": ["django.template.context_processors.request"]},
+    }
+]
+STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"  # filled by `collectstatic` when the image is built
 CORS_ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()]
 
 AUTH_USER_MODEL = "identity.User"  # custom user model from day one (django RULES.md §2)

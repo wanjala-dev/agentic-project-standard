@@ -1,0 +1,46 @@
+# Two jobs: the gate that git hooks and agents run (scripts/check.sh), with Postgres as a service, and the image build + scan,
+# which needs a Docker daemon the language image doesn't have.
+# Images are pinned by exact tag; Renovate (renovate.json) pins them by digest and proposes updates.
+stages: [check]
+
+check:
+  stage: check
+  image: python:__PYTHON_VERSION__-bookworm
+  services:
+    - name: pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+      alias: postgres
+  variables:
+    GIT_DEPTH: "0" # full history, so the secret scan covers every commit
+    CHECK_SKIP: image # runs in the image job below
+    POSTGRES_USER: app
+    POSTGRES_PASSWORD: local-only
+    POSTGRES_DB: app
+    DATABASE_URL: postgresql://app:local-only@postgres:5432/app # Django's tests run on real Postgres
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  before_script:
+    - pip install --quiet --root-user-action=ignore "uv==0.14.0"
+    - scripts/install-tools.sh
+  script:
+    - scripts/check.sh
+
+# Builds the Dockerfile and scans it with trivy (scripts/container.sh scan). Docker-in-Docker needs a
+# runner with privileged mode enabled; if yours can't, run this step on a host that has Docker.
+image:
+  stage: check
+  image: docker:29.10.2-cli
+  services: [docker:29.10.2-dind]
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: /certs/client
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  before_script:
+    - apk add --no-cache bash curl git
+    - scripts/install-tools.sh
+  script:
+    - scripts/check.sh image

@@ -1,0 +1,61 @@
+name: PR checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    # The tests and the schema check run against real Postgres, as locally (compose.yml).
+    services:
+      postgres:
+        image: pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: local-only
+          POSTGRES_DB: app
+        ports: ["127.0.0.1:5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U app -d app"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://app:local-only@127.0.0.1:5432/app_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # full history, so the secret scan covers every commit
+      # Ruby from .ruby-version. No bundler cache: the gate installs exactly Gemfile.lock itself.
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+      # Pinned, checksum-verified tools (gitleaks, osv-scanner, trivy, …) into .tools/bin.
+      - name: Install tools
+        run: scripts/install-tools.sh
+      # One gate for git hooks, agents and CI: format, lint, autoload, architecture, tests + coverage, schema, security, image.
+      - name: Check
+        run: scripts/check.sh
+
+  workflow-security:
+    name: Audit workflows (zizmor)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - name: zizmor
+        run: uvx zizmor==1.33.1 --format=github .github/workflows

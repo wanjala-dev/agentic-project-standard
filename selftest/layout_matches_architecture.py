@@ -63,6 +63,18 @@ def check_tests(kit: Path, top: set[str], inside: dict[str, set[str]]) -> list[s
     rs_layers = set(re.findall(r'"([a-z_]+)"', re.search(r'!\[(.*?)\]\.contains', rs).group(1))) - {"lib"}
     if not rs_layers <= top:
         errors.append(f"rust known layers have names §3 doesn't: {sorted(rs_layers - top)}")
+    # Ruby: the same names with .rb for .py; a module's tests live in test/modules/<m>/, not in a tests/ layer.
+    rb = (kit / "stacks/ruby/files/test/architecture/layout_test.rb").read_text(encoding="utf-8")
+    rb_allowed = set(re.findall(r"[a-z_]+", re.search(r"ALLOWED = %w\[(.*?)\]", rb).group(1)))
+    if rb_allowed != top - {"tests"}:
+        errors.append(f"ruby ALLOWED {sorted(rb_allowed)} != architecture.md §3 without tests/ {sorted(top - {'tests'})}")
+    rb_inside = {k: set(v.split()) for k, v in re.findall(r'"([a-z_]+)" => %w\[(.*?)\]', rb)}
+    for layer, names in inside.items():
+        if layer == "tests":
+            continue
+        want = {n.removesuffix(".py") + ".rb" if n.endswith(".py") else n for n in names}
+        if rb_inside.get(layer, set()) != want:
+            errors.append(f"ruby INSIDE[{layer}] {sorted(rb_inside.get(layer, set()))} != §3 {sorted(want)}")
     return errors
 
 
@@ -77,6 +89,16 @@ def check_project(project: Path, top: set[str], inside: dict[str, set[str]]) -> 
                 for q in p.iterdir():
                     if q.name not in inside[p.name] | ALWAYS | {"conftest.py"}:
                         errors.append(f"{project.name}: components/{ctx.name}/{p.name}/{q.name} is not in §3's {p.name}/")
+    rb_mods = project / "app" / "modules"
+    for ctx in sorted(p for p in rb_mods.iterdir() if p.is_dir() and p.name not in SHARED) if rb_mods.is_dir() else []:
+        for p in ctx.iterdir():
+            if p.name not in top - {"tests"}:
+                errors.append(f"{project.name}: app/modules/{ctx.name}/{p.name} is not in architecture.md §3")
+            elif p.is_dir() and p.name in inside:
+                want = {n.removesuffix(".py") + ".rb" if n.endswith(".py") else n for n in inside[p.name]}
+                for q in p.iterdir():
+                    if q.name not in want | {".keep"}:
+                        errors.append(f"{project.name}: app/modules/{ctx.name}/{p.name}/{q.name} is not in §3's {p.name}/")
     for models in project.rglob("models.py"):
         r = models.relative_to(project).parts
         if ".venv" in r or "node_modules" in r:

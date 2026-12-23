@@ -37,6 +37,14 @@ CLAUDE.local.md
 # Encore local state and test reports
 .encore/
 .test-report/
+# Ruby / Rails: installed gems, logs, temp files and the master key (secrets come from the environment)
+.bundle/
+vendor/bundle/
+/log/*
+/tmp/*
+/storage/*
+config/master.key
+config/credentials/*.key
 # Coverage output
 cover.out
 lcov.info
