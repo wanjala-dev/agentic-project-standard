@@ -5,6 +5,10 @@ warns when a project is behind. To upgrade a project: read the entries since its
 scaffold (it never overwrites, and leaves out the kit files you deleted) and merge the files it lists as
 skipped, then update the version stamp.
 
+## 0.17.1
+- The `aps` banner (bare `aps`, `aps --help`, `aps version` on a terminal) now has the project's mascot, an
+  owl, beside the wordmark. Still plain ASCII, and never shown with `--json`, in pipes, in CI or with `NO_COLOR`.
+
 ## 0.17.0
 - **Every request is named, costed and traceable.** Each starter's server keeps a valid incoming
   `X-Request-ID` (or makes one), returns it, puts `request_id` on every line logged while serving the
