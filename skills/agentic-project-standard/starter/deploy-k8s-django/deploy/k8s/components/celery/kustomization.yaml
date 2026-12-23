@@ -1,0 +1,6 @@
+# Celery worker and beat: the same image as web, started with `worker` / `beat`. Used in every
+# environment (local and prod overlays).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - celery.yaml

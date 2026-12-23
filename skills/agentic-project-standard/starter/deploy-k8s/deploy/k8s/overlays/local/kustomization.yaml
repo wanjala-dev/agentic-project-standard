@@ -8,6 +8,9 @@ resources:
   - ../../base
 components:
   - ../../components/postgres-local
+  - ../../components/valkey-local
+  - ../../components/celery
+  - ../../components/django-local
 images:
   - name: app
     newName: __K8S_NAME__

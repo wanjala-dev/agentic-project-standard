@@ -5,14 +5,18 @@ paths:
 
 # Django Rules (add-on)
 
-Install: `uv add django djangorestframework` and `uv add --dev pytest-django django-stubs`.
+Scaffold with `--framework django`: a runnable service with everything below already wired (settings
+per environment, a custom user model, DRF + OpenAPI, Celery + Valkey, Postgres, gunicorn, health checks).
 Django is a **framework adapter**, not the architecture: models, views and serializers live at the
 edges; business rules live in the module's domain/application layers (`architecture.md`).
 
 ## Project shape
-1. **Settings split:** `settings/base.py` (everything shared, including delivery semantics like
-   Celery acks), `local.py`, `test.py`, `production.py`. `test.py` pins fake credentials and a
-   fast password hasher. Select with `DJANGO_SETTINGS_MODULE`; never branch on an env flag inside base.
+1. **Settings per environment** in `config/settings/`: `base.py` (everything shared, read from the
+   environment), `local.py`, `test.py`, `dev.py`, `prod.py`. Each environment imports base and changes
+   only what differs; select with `DJANGO_SETTINGS_MODULE`; never branch on an env flag inside base.
+   `prod.py` refuses to start without its required settings. `test.py` pins fake credentials and a
+   fast password hasher, and runs on real Postgres. Celery's delivery semantics live in
+   `components/shared_platform/celery_config.py` (celery RULES.md), not in Django settings.
 2. **Custom user model from day one** (`AUTH_USER_MODEL`), even if it's empty. Swapping later is
    a painful migration. Always reference it via `get_user_model()` / `settings.AUTH_USER_MODEL`.
 3. **ORM models live in infrastructure** (`infrastructure/persistence/<app>/models.py`). Domain
@@ -23,6 +27,22 @@ edges; business rules live in the module's domain/application layers (`architect
    in views or serializers.
 5. **Serializers are mappers** (`mappers/rest/`). A `SerializerMethodField` that runs a query is
    an N+1 waiting to happen. Precompute in the repository (`annotate`, `prefetch_related`).
+
+## Runtime
+- **Health checks answer before any other middleware** (`config/health.py`): probes arrive with the pod
+  IP as Host and over plain HTTP, which ALLOWED_HOSTS and SECURE_SSL_REDIRECT would otherwise reject.
+  `/readyz` checks the database; `/healthz` checks nothing.
+- **One image, four commands:** `python -m config.main [serve|migrate|worker|beat]`. gunicorn serves;
+  migrations run as their own step; beat runs as exactly one replica.
+- **Celery task modules** in `components/` are listed in `config/celery.py:TASK_MODULES` (autodiscovery
+  only finds Django apps). Worker concurrency comes from `CELERY_CONCURRENCY`, never the node's CPU count.
+- **Dependencies:** edit with `uv add`; `uv.lock` is the source of truth. `requirements/*.txt` are
+  generated from it (`scripts/requirements.sh`) and the gate fails if they drift.
+- **Valkey** (Redis-compatible, BSD) is the cache and broker; any Redis-compatible service works.
+- **Files** go through Django's storage API: local disk by default, S3 when `AWS_STORAGE_BUCKET_NAME`
+  is set. Never write to the container's filesystem outside `/tmp`.
+- **Search:** Postgres full-text search (`SearchVector`, `SearchQuery`, a GIN index on a stored
+  `SearchVectorField`) before reaching for a search service.
 
 ## Data access
 6. **Repositories own query efficiency:** `select_related` / `prefetch_related` for everything

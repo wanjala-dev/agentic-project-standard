@@ -56,6 +56,25 @@ Docker Engine itself. Check your company's policy if you already have Docker Des
 Trivy runs as the pinned, checksum-verified CLI (`install-tools.sh`), not as a third-party CI action,
 for the same reason every other tool does: a pinned binary can't change under you.
 
+## Frameworks (Python)
+| Tool | Used for | License |
+|---|---|---|
+| Django, djangorestframework, drf-spectacular | Web framework, REST API, OpenAPI schema | BSD-3-Clause |
+| django-cors-headers, django-storages | CORS, S3 file storage | MIT / BSD-3-Clause |
+| Flask, Werkzeug | Web framework | BSD-3-Clause |
+| gunicorn | WSGI server | MIT |
+| Celery, kombu, redis-py | Background tasks, broker client | BSD-3-Clause / MIT |
+| psycopg | Postgres driver | LGPL-3.0 (used unmodified as a library: no conditions on your code) |
+| boto3 | S3 client | Apache-2.0 |
+| django-stubs, djangorestframework-stubs, pytest-django | Types and tests | MIT / BSD |
+| [Valkey](https://github.com/valkey-io/valkey) | Cache and Celery broker (Redis-compatible) | BSD-3-Clause |
+| [pgvector](https://github.com/pgvector/pgvector) image | Postgres 18 with the vector extension (local and CI) | PostgreSQL License |
+
+**Why Valkey, not Redis.** Redis 7.4 and later is no longer under an open-source license (RSALv2/SSPL,
+and AGPL as an option since 8.0). Valkey is the Linux Foundation fork of the last BSD-licensed Redis and
+speaks the same protocol, so redis-py, Celery and Django's Redis cache work unchanged. In production any
+Redis-compatible service works (a managed Valkey or Redis).
+
 ## Update bots
 | Tool | Where | License |
 |---|---|---|

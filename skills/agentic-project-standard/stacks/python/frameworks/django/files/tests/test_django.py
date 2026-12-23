@@ -1,0 +1,88 @@
+"""The Django composition root keeps the runtime contract and fails loud on bad production config."""
+
+import importlib
+import sys
+
+import pytest
+from django.core.exceptions import ImproperlyConfigured
+from django.db import DatabaseError
+from django.test import Client
+
+from config.main import main
+from config.settings.base import database_from_url
+
+
+@pytest.mark.django_db
+def test_probes_pass_with_a_pod_ip_host_and_plain_http():
+    client = Client()
+    # Kubelet sends the pod IP as Host; it is not in ALLOWED_HOSTS and must not matter.
+    assert client.get("/healthz", HTTP_HOST="10.42.0.7:8080").status_code == 200
+    assert client.get("/readyz", HTTP_HOST="10.42.0.7:8080").status_code == 200
+
+
+def test_readiness_fails_when_the_database_is_down(monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise DatabaseError("down")
+
+    monkeypatch.setattr("django.db.backends.base.base.BaseDatabaseWrapper.cursor", broken)
+    assert Client().get("/readyz").status_code == 503
+
+
+def test_other_paths_still_go_through_host_validation():
+    assert Client().get("/anything", HTTP_HOST="evil.example").status_code == 400
+
+
+@pytest.mark.django_db
+def test_migrate_command_runs():
+    assert main(["migrate"]) == 0
+
+
+def test_unknown_command_fails():
+    assert main(["nope"]) == 2
+
+
+def test_database_url_parsing():
+    db = database_from_url("postgresql://app:p%40ss@db.internal:6543/app")
+    assert (db["HOST"], db["PORT"], db["USER"], db["PASSWORD"], db["NAME"]) == (
+        "db.internal",
+        "6543",
+        "app",
+        "p@ss",
+        "app",
+    )
+    with pytest.raises(ImproperlyConfigured):
+        database_from_url("mysql://x@y/z")
+
+
+@pytest.mark.parametrize("missing", ["DJANGO_SECRET_KEY", "DJANGO_ALLOWED_HOSTS", "DATABASE_URL"])
+def test_production_settings_refuse_to_start_without_required_config(monkeypatch, missing):
+    env = {
+        "DJANGO_SECRET_KEY": "x" * 50,
+        "DJANGO_ALLOWED_HOSTS": "api.example.com",
+        "DATABASE_URL": "postgresql://a@b/c",
+    }
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.delenv(missing)
+    for mod in ("config.settings.prod", "config.settings.base"):
+        sys.modules.pop(mod, None)
+    with pytest.raises(ImproperlyConfigured):
+        importlib.import_module("config.settings.prod")
+    sys.modules.pop("config.settings.base", None)
+
+
+def test_openapi_schema_is_served():
+    response = Client().get("/api/schema/")
+    assert response.status_code == 200
+    assert b"openapi" in response.content
+
+
+@pytest.mark.django_db
+def test_postgres_full_text_search_is_available():
+    from django.contrib.postgres.search import SearchQuery, SearchVector
+
+    from components.identity.infrastructure.persistence.models import User
+
+    User.objects.create(username="ada", first_name="Ada", last_name="Lovelace")
+    found = User.objects.annotate(search=SearchVector("first_name", "last_name")).filter(search=SearchQuery("lovelace"))
+    assert [u.username for u in found] == ["ada"]

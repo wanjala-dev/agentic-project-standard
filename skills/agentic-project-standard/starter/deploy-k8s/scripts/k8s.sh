@@ -4,7 +4,7 @@
 #
 #   scripts/k8s.sh up              create the cluster from deploy/k3d/cluster.yaml (no-op if it exists)
 #   scripts/k8s.sh deploy          build the image, import it into the cluster, apply the local overlay in
-#                                  phases (database and policies -> migrate Job -> web), wait for each
+#                                  phases (dependencies and policies -> migrate Job -> app), wait for each
 #   scripts/k8s.sh forward [port]  port-forward the web Service to localhost (default 8080)
 #   scripts/k8s.sh status          pods, jobs and recent events in the app's namespace
 #   scripts/k8s.sh render [env]    print the rendered overlay (default local)
@@ -54,18 +54,23 @@ deploy() {
   grep -q "image: $APP:$tag" <<<"$rendered" || { echo "k8s: image tag substitution failed" >&2; exit 1; }
   apply() { printf '%s\n' "$rendered" | kubectl --context "$CTX" apply -f - "$@"; }
 
+  local app_tier='web,worker,beat' r
   echo "==> 1/3 namespace, config, policies, dependencies"
-  apply -l 'app.kubernetes.io/component notin (web,migrate)'
-  if kc get statefulset postgres >/dev/null 2>&1; then kc rollout status statefulset/postgres --timeout=180s; fi
+  apply -l "app.kubernetes.io/component notin ($app_tier,migrate)"
+  for r in $(kc get deployment,statefulset -o name -l "app.kubernetes.io/component notin ($app_tier)"); do
+    kc rollout status "$r" --timeout=180s
+  done
 
   echo "==> 2/3 migrate"
   kc delete job "$APP-migrate" --ignore-not-found --wait=true >/dev/null
   apply -l 'app.kubernetes.io/component=migrate'
   wait_job "$APP-migrate" 300
 
-  echo "==> 3/3 web"
-  apply -l 'app.kubernetes.io/component=web'
-  kc rollout status "deployment/$APP" --timeout=180s
+  echo "==> 3/3 app (web, and worker + beat when present)"
+  apply -l "app.kubernetes.io/component in ($app_tier)"
+  for r in $(kc get deployment -o name -l "app.kubernetes.io/component in ($app_tier)"); do
+    kc rollout status "$r" --timeout=300s
+  done
   echo "deployed $APP:$tag to $CTX (namespace $NAMESPACE). Reach it: scripts/k8s.sh forward"
 }
 
