@@ -729,7 +729,8 @@ section_deploy() {
     cp -R "$p/.tools" .tools; gitinit
     { quiet npm install --no-audit --no-fund && (cd services/api && quiet npm install --no-audit --no-fund) && quiet scripts/install-tools.sh; } || { bad "encore install"; show_log; }
     commit_all
-    if quiet scripts/k8s.sh deploy; then ok "encore deploy: postgres -> migrations Job -> app (infra config from a ConfigMap)"; else bad "encore k8s deploy"; show_log; fi
+    if quiet scripts/k8s.sh deploy; then ok "encore deploy: postgres -> migrations Job -> app (infra config from a ConfigMap)"
+    else bad "encore k8s deploy"; show_log; $EN get pods,svc,endpointslices -o wide 2>&1 | sed 's/^/        /'; fi
     $EN logs job/demo-enc-migrate 2>/dev/null | grep -q 'create_notes' && ok "the migrate Job ran golang-migrate with the service's migrations" || bad "encore migrate job"
     $EN port-forward svc/demo-enc 18087:80 >/dev/null 2>&1 & local pf3=$!
     local st=""; for _ in $(seq 1 30); do st=$(curl -s -o /dev/null -w '%{http_code}' localhost:18087/readyz 2>/dev/null); [ "$st" = 200 ] && break; sleep 0.5; done

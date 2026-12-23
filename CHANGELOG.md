@@ -20,6 +20,9 @@ scaffold (it never overwrites) and merge the files it lists as skipped, then upd
   public route shows up in review. It refuses `"*"` and empty CORS origins.
 - **`--deploy k8s`** for Encore: a ConfigMap with the infra config, a migrate Job on the migrations image,
   and more memory for Encore's supervisor (measured).
+- **The migrations image waits for the database** (`tools/migrate-wait`, up to 60s with backoff) before it
+  runs golang-migrate. golang-migrate connects within milliseconds and doesn't retry, so in a cluster it
+  failed on a database still starting or on a NetworkPolicy that hadn't caught up with the new pod yet.
 - **Encore CLI** pinned and checksum-verified in `install-tools.sh` (installed automatically in an Encore
   app). Its Linux build needs glibc 2.39+ (Debian 13, Ubuntu 24.04); its local Postgres won't run as root.
 - **Fix (TypeScript + `--deploy k8s`):** Prettier no longer reformats the Kubernetes manifests, which made
