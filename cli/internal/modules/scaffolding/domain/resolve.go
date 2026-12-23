@@ -104,9 +104,10 @@ func (r *resolver) rules(phase string, extra []Rule, kv ...string) error {
 }
 
 // Resolve turns raw options into validated answers, in scaffold.sh's order, so the first error a user
-// sees is the same. absTarget resolves the target directory (absolute when it exists or will be
-// created, else as given). Nothing is written.
-func Resolve(k *Kit, o Options, absTarget func(string) string) (*Answers, error) {
+// sees is the same. target resolves the target directory: the path to report (absolute when it exists or
+// will be created, else as given) and the name it gives a project (the directory's own name when it
+// exists, else the last element as given). Nothing is written.
+func Resolve(k *Kit, o Options, target func(string) (resolved, base string)) (*Answers, error) {
 	r := &resolver{k: k, o: o}
 	a := &r.a
 	a.Lang, a.Framework, a.NoAI, a.DryRun, a.JSON = o.Lang, o.Framework, o.NoAI, o.DryRun, o.JSON
@@ -224,10 +225,11 @@ func Resolve(k *Kit, o Options, absTarget func(string) string) (*Answers, error)
 	}
 
 	// target and name
-	a.Target = absTarget(o.Target)
+	var base string
+	a.Target, base = target(o.Target)
 	a.Name = o.Name
 	if a.Name == "" {
-		a.Name = path.Base(strings.TrimRight(strings.ReplaceAll(a.Target, "\\", "/"), "/"))
+		a.Name = base
 	}
 	if err := r.check("name", a.Name); err != nil {
 		return nil, err

@@ -4,6 +4,30 @@ Projects record the version they were scaffolded from in `.agentic-standard.json
 warns when a project is behind. To upgrade a project: read the entries since its version, re-run the
 scaffold (it never overwrites) and merge the files it lists as skipped, then update the version stamp.
 
+## 0.13.0
+- **The Go engine describes and scaffolds every stack** (step 2 of `docs/adr/0002-scaffolding-engine-in-go-with-manifests.md`).
+  Manifests now cover TypeScript and Encore, Go, Rust, Ruby and Rails, `--iac opentofu`, the Encore and Rails
+  deploy layers and every CI variant, so `aps new --engine go` takes any option scaffold.sh takes. `aps new`
+  still runs scaffold.sh until step 4.
+- **The Go starter's `go.mod` is `go.mod.tmpl` in the kit** (go:embed skips a directory holding a go.mod);
+  scaffold.sh and the engine both write it as `go.mod`.
+- **Fix (scaffold.sh): six bugs the parity test found**, now fixed in scaffold.sh as in the engine:
+  - a file two layers provide that already exists was listed twice in SKIPPED;
+  - a choice rejected late (project name, add-on, agent) left an empty target directory behind: every
+    choice is now checked before anything is written;
+  - an add-on or agent listed twice was copied, stamped and reported twice;
+  - `chmod +x scripts/*.sh .claude/hooks/*.sh` changed the project's own scripts even when it skipped them;
+    only the scripts this run wrote are made executable;
+  - add-on names were checked against a directory, so `--addons ../addons` was accepted and the run failed
+    half-way through copying;
+  - files were listed in the filesystem's readdir order: they are now listed in byte order, and single files
+    (rules, templates) most specific first like the trees, so `--json`'s `copied` is the same on every machine.
+- **Parity, exact:** the engine and scaffold.sh are compared with no normalization but the temporary paths:
+  94 option sets covering every pair of choices across all stacks, 81 fixed cases (all 27 combinations of
+  the core leftover scan, the cli section's option sets, interactive runs for each stack, every rejection),
+  and re-scaffolding.
+- Scaffolded projects get the same files as in 0.12.0; `copied` lists them in the new order.
+
 ## 0.12.0
 - **A scaffolding engine in Go, with the kit described by manifests and embedded in `aps` (preview).**
   The first step of replacing `scaffold.sh` and `doctor.sh` with Go (`docs/adr/0002-scaffolding-engine-in-go-with-manifests.md`,

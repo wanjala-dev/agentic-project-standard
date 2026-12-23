@@ -16,7 +16,7 @@ var StringVars = []string{
 	"lang", "iac", "framework", "profile", "ci", "deploy", "ai_attribution", "python", "line_length",
 	"name", "module", "ddd", "no_ai",
 	// derived
-	"k8s_name", "stack_line", "python_nodot", "kit_version",
+	"k8s_name", "ruby_app", "stack_line", "python_nodot", "kit_version",
 }
 
 // ListVars are the list variables.
@@ -90,6 +90,20 @@ func K8sName(name string) string {
 	return strings.TrimRight(s, "-")
 }
 
+// RubyApp is the project name as a Ruby constant for the Rails application: my-api.v2 -> MyApiV2, and
+// "App" in front when it wouldn't start with a capital letter (9lives -> App9lives).
+func RubyApp(name string) string {
+	var b strings.Builder
+	for _, part := range strings.FieldsFunc(name, func(r rune) bool { return r == '-' || r == '.' || r == '_' }) {
+		b.WriteString(strings.ToUpper(part[:1]) + part[1:])
+	}
+	s := b.String()
+	if s == "" || s[0] < 'A' || s[0] > 'Z' {
+		s = "App" + s
+	}
+	return s
+}
+
 // StackLine is the stack as AGENTS.md and the report show it: lang[/framework][ + add-ons], leaving out
 // the django add-on (it is the django framework).
 func (a *Answers) StackLine() string {
@@ -119,7 +133,7 @@ func (a *Answers) Vars(kitVersion string) Vars {
 			"lang": a.Lang, "iac": a.IAC, "framework": a.Framework, "profile": a.Profile, "ci": a.CI, "deploy": a.Deploy,
 			"ai_attribution": a.AIAttribution, "python": a.Python, "line_length": a.LineLength,
 			"name": a.Name, "module": a.Module, "ddd": fmt.Sprint(a.DDD), "no_ai": fmt.Sprint(a.NoAI),
-			"k8s_name": K8sName(a.Name), "stack_line": a.StackLine(),
+			"k8s_name": K8sName(a.Name), "ruby_app": RubyApp(a.Name), "stack_line": a.StackLine(),
 			"python_nodot": strings.ReplaceAll(a.Python, ".", ""), "kit_version": kitVersion,
 		},
 		List: map[string][]string{"addons": a.Addons, "agents": a.Agents},

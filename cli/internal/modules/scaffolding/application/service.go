@@ -109,15 +109,20 @@ func (s *Service) scaffold(ctx context.Context, r Request) error {
 		}
 		return p
 	}
-	a, err := domain.Resolve(k, o, func(t string) string {
-		if o.DryRun && !s.target.IsDir(local(t)) {
-			return t // a dry run creates nothing: the target stays as given
-		}
+	a, err := domain.Resolve(k, o, func(t string) (string, string) {
+		exists := s.target.IsDir(local(t))
 		abs, err := s.target.Abs(local(t))
 		if err != nil {
-			return t
+			abs = t
 		}
-		return abs
+		base := path.Base(strings.TrimRight(filepath.ToSlash(t), "/"))
+		if exists {
+			base = filepath.Base(abs)
+		}
+		if o.DryRun && !exists {
+			return t, base // a dry run creates nothing: the target stays as given
+		}
+		return abs, base
 	})
 	if err != nil {
 		if errors.Is(err, domain.ErrNotPorted) {

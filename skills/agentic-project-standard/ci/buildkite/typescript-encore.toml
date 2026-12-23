@@ -1,0 +1,4 @@
+# Buildkite pipeline for Encore (overrides the TypeScript pipeline): it runs scripts/check.sh.
+schema = 1
+description = "Buildkite: Encore (overrides the TypeScript pipeline)"
+tree = "."

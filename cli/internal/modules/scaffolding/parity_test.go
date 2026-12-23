@@ -5,8 +5,8 @@ package scaffolding_test
 // directories), report the same skipped files, print the same --json and text reports, and fail the same
 // way (exit code and message). Run with APS_PARITY=1 (needs bash, git and jq); selftest/run.sh cli does.
 //
-// Known scaffold.sh bugs the engine fixes are normalized in exactly one place (normalizeBash) and each
-// is proven separately in TestParityKnownBashBugs, so a normalization can't hide anything else.
+// Nothing is normalized but the temporary directories' paths: the reports are compared byte for byte,
+// in order. TestParityFixedBashBugs keeps the six scaffold.sh bugs the first comparison found fixed in both.
 
 import (
 	"bytes"
@@ -149,51 +149,16 @@ func diffTrees(a, b map[string]string) []string {
 	return d
 }
 
-// normalizeJSON makes two reports comparable: roots replaced, copied and skipped sorted (scaffold.sh
-// lists a layer's files in readdir order, which depends on the filesystem), key order checked.
+// normalizeJSON replaces the roots and checks the report is one JSON document.
 func normalizeJSON(t *testing.T, s string, roots ...string) string {
 	t.Helper()
 	for _, r := range roots {
 		s = strings.ReplaceAll(s, r, "ROOT")
 	}
-	var keys []string
-	dec := json.NewDecoder(strings.NewReader(s))
-	if _, err := dec.Token(); err != nil {
-		t.Fatalf("report is not JSON: %v\n%s", err, s)
+	if !json.Valid([]byte(s)) {
+		t.Errorf("report is not JSON:\n%s", s)
 	}
-	for dec.More() {
-		k, _ := dec.Token()
-		keys = append(keys, fmt.Sprint(k))
-		var skip json.RawMessage
-		if err := dec.Decode(&skip); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var m map[string]any
-	if err := json.Unmarshal([]byte(s), &m); err != nil {
-		t.Fatal(err)
-	}
-	for _, k := range []string{"copied", "skipped"} {
-		if l, ok := m[k].([]any); ok {
-			strs := make([]string, len(l))
-			for i, x := range l {
-				strs[i] = fmt.Sprint(x)
-			}
-			sort.Strings(strs)
-			if k == "skipped" { // scaffold.sh may list a path twice (TestParityKnownBashBugs); the engine never does
-				var dedup []string
-				for i, x := range strs {
-					if i == 0 || x != strs[i-1] {
-						dedup = append(dedup, x)
-					}
-				}
-				strs = dedup
-			}
-			m[k] = strs
-		}
-	}
-	out, _ := json.Marshal(m)
-	return strings.Join(keys, ",") + "\n" + string(out)
+	return s
 }
 
 // splitJSON splits output into what comes before a JSON report (interactive prompts) and the report.
@@ -207,47 +172,12 @@ func splitJSON(s string) (string, string) {
 	return s, ""
 }
 
-// normalizeText replaces roots and sorts the SKIPPED block.
+// normalizeText replaces the roots.
 func normalizeText(s string, roots ...string) string {
 	for _, r := range roots {
 		s = strings.ReplaceAll(s, r, "ROOT")
 	}
-	lines := strings.Split(s, "\n")
-	for i := 0; i < len(lines); i++ {
-		if strings.HasPrefix(lines[i], "  SKIPPED") {
-			j := i + 1
-			for j < len(lines) && strings.HasPrefix(lines[j], "    ") {
-				j++
-			}
-			sort.Strings(lines[i+1 : j])
-			i = j
-		}
-	}
-	return strings.Join(lines, "\n")
-}
-
-// normalizeBash applies the known-bug normalizations (see TestParityKnownBashBugs): scaffold.sh lists a
-// file shadowed by two layers twice in SKIPPED.
-func normalizeBash(r run) run {
-	var out []string
-	seen := map[string]bool{}
-	inSkipped := false
-	for _, l := range strings.Split(r.stdout, "\n") {
-		if strings.HasPrefix(l, "  SKIPPED") {
-			inSkipped = true
-		} else if !strings.HasPrefix(l, "    ") {
-			inSkipped = false
-		}
-		if inSkipped && strings.HasPrefix(l, "    ") {
-			if seen[l] {
-				continue
-			}
-			seen[l] = true
-		}
-		out = append(out, l)
-	}
-	r.stdout = strings.Join(out, "\n")
-	return r
+	return s
 }
 
 type pcase struct {
@@ -280,7 +210,7 @@ func compare(t *testing.T, kit string, c pcase) {
 	if target != "-" {
 		args = append(append([]string{}, c.args...), target)
 	}
-	sh := normalizeBash(runBash(t, kit, shRoot, c.stdin, args))
+	sh := runBash(t, kit, shRoot, c.stdin, args)
 	gr := runEngine(goRoot, c.stdin, args)
 	if sh.code != gr.code {
 		t.Errorf("%s: exit code: scaffold.sh %d, engine %d\nsh stderr: %s\ngo stderr: %s", c.name, sh.code, gr.code, sh.stderr, gr.stderr)
@@ -331,14 +261,18 @@ type dim struct {
 
 func split(s string) []string { return strings.Fields(s) }
 
-// parityDims spans every choice the engine supports (Python, its frameworks and add-ons, and --lang none).
+// parityDims spans every choice the kit offers: every stack, framework and add-on, --iac, and the options
+// that change files.
 func parityDims() []dim {
 	return []dim{
 		{"stack", [][]string{
 			split("--lang python"), split("--lang python --addons celery"), split("--lang python --addons postgres"),
 			split("--lang python --addons celery,postgres"), split("--framework django"), split("--framework django --no-ai"),
 			split("--addons django"), split("--framework flask"), split("--framework flask --addons postgres"),
-			split("--lang none"), split("--lang none --addons postgres"),
+			split("--lang typescript"), split("--lang typescript --addons postgres"), split("--framework encore"),
+			split("--lang go"), split("--lang go --module example.org/acme/svc --addons postgres"), split("--lang rust"),
+			split("--lang ruby"), split("--framework rails"), split("--lang none"), split("--lang none --addons postgres"),
+			split("--iac opentofu"),
 		}},
 		{"profile", [][]string{split("--profile prototype"), split("--profile service"), split("--profile product"), nil}},
 		{"ci", [][]string{split("--ci github"), split("--ci gitlab"), split("--ci buildkite"), split("--ci none")}},
@@ -353,10 +287,19 @@ func parityDims() []dim {
 	}
 }
 
+// valid rejects combinations scaffold.sh refuses (those are compared as rejections instead).
 func valid(choice []int, dims []dim) bool {
 	stack := strings.Join(dims[0].values[choice[0]], " ")
 	deploy := len(dims[3].values[choice[3]]) > 0
-	return !strings.Contains(stack, "--lang none") || !deploy
+	ci := strings.Join(dims[2].values[choice[2]], " ")
+	ddd := strings.Join(dims[4].values[choice[4]], " ")
+	switch {
+	case strings.Contains(stack, "--lang none") && deploy:
+		return false
+	case strings.Contains(stack, "--iac"):
+		return !deploy && ddd != "--ddd" && (ci == "--ci github" || ci == "--ci none")
+	}
+	return true
 }
 
 // pairwise returns option sets that cover every valid pair of values from two dimensions (a greedy
@@ -467,6 +410,34 @@ func TestParityCases(t *testing.T) {
 		{name: "version", args: split("--version"), target: "-", noTree: true},
 		{name: "addons with spaces and repeats of nothing", args: []string{"--addons", " celery , postgres ", "--lang", "python"}},
 	}
+	// The core self-test's leftover scan: every stack, framework and CI under one distinctive name.
+	for _, spec := range []string{
+		"--lang python", "--framework django --deploy k8s", "--framework flask --addons postgres",
+		"--framework encore --deploy k8s", "--lang ruby --deploy k8s", "--lang typescript --deploy k8s", "--lang go", "--lang rust", "--lang none",
+	} {
+		for _, ci := range []string{"github", "gitlab", "buildkite"} {
+			cases = append(cases, pcase{name: "leftover scan: " + spec + " --ci " + ci, args: split(spec + " --ci " + ci + " --name zebra-api")})
+		}
+	}
+	// The cli self-test's option sets.
+	for _, opts := range []string{
+		"--lang go --profile product --ci gitlab", "--framework django --deploy k8s --agents claude,codex",
+		"--lang typescript --no-ddd --ai-attribution allowed --line-length 100 --name web-app", "--lang none --ci none",
+		"--lang rust --addons postgres --json --dry-run",
+	} {
+		cases = append(cases, pcase{name: "cli set: " + opts, args: split(opts)})
+	}
+	cases = append(cases,
+		pcase{name: "iac, prototype, no CI", args: split("--iac opentofu --profile prototype --ci none --no-ddd --name infra.live")},
+		pcase{name: "interactive iac", args: split("--interactive"), target: "-", stdin: "infra\nopentofu\nproduct\nnone\n\n"},
+		pcase{name: "interactive go", args: split("--interactive"), target: "-", stdin: "ig\ngo\npostgres\nproduct\ngitlab\nk8s\nig-svc\nexample.com/acme/ig\n"},
+		pcase{name: "interactive typescript encore", args: split("--interactive"), target: "-", stdin: "it\ntypescript\nencore\nnone\nservice\nbuildkite\nk8s\n\n"},
+		pcase{name: "interactive ruby", args: split("--interactive"), target: "-", stdin: "ir\nruby\nnone\nservice\ngithub\nnone\n\n"},
+		pcase{name: "existing go files", args: split("--lang go --deploy k8s"), setup: func(dir string) {
+			write(filepath.Join(dir, "go.mod"), "module mine\n", 0o644)
+			write(filepath.Join(dir, "scripts", "check.sh"), "#!/bin/sh\n", 0o644)
+		}},
+	)
 	// legacy forms: <dir> python [name], <dir> common
 	cases[0] = pcase{name: "legacy python", args: split("leg python leg-name"), target: "-"}
 	cases = append(cases, pcase{name: "legacy common", args: split("legc common"), target: "-"})
@@ -505,52 +476,65 @@ func TestParityRescaffold(t *testing.T) {
 	}
 }
 
-// TestParityKnownBashBugs proves each scaffold.sh bug the engine fixes, so the normalizations above
-// stay honest. scaffold.sh gets the same fixes once it may change (see the ADR).
-func TestParityKnownBashBugs(t *testing.T) {
+// TestParityFixedBashBugs keeps fixed, in scaffold.sh and the engine alike, the six scaffold.sh bugs the
+// first comparison found (docs/adr/0002, "scaffold.sh bugs the parity test found").
+func TestParityFixedBashBugs(t *testing.T) {
 	kit := parityKit(t)
 	base := t.TempDir()
-	// 1. A file two layers provide, already in the project, is listed twice in SKIPPED by scaffold.sh.
+	both := func(dir string, args ...string) (run, run) {
+		for _, side := range []string{"sh", "go"} {
+			_ = os.MkdirAll(filepath.Join(base, side, dir), 0o755) // #nosec G301 -- a test's temp tree
+		}
+		return runBash(t, kit, filepath.Join(base, "sh", dir), "", args), runEngine(filepath.Join(base, "go", dir), "", args)
+	}
+	// 1. A file two layers provide, already in the project, is listed once in skipped.
 	for _, side := range []string{"sh", "go"} {
-		write(filepath.Join(base, side, "p", "Dockerfile"), "FROM scratch\n", 0o644)
+		write(filepath.Join(base, side, "1", "p", "Dockerfile"), "FROM scratch\n", 0o644)
 	}
-	sh := runBash(t, kit, filepath.Join(base, "sh"), "", split("--framework flask --json --dry-run p"))
-	gr := runEngine(filepath.Join(base, "go"), "", split("--framework flask --json --dry-run p"))
-	if strings.Count(sh.stdout, `"Dockerfile"`) != 2 || strings.Count(gr.stdout, `"Dockerfile"`) != 1 {
-		t.Errorf("duplicate skip: scaffold.sh lists Dockerfile %d times (bug: 2), the engine %d (want 1)",
-			strings.Count(sh.stdout, `"Dockerfile"`), strings.Count(gr.stdout, `"Dockerfile"`))
+	sh, gr := both("1", split("--framework flask --json --dry-run p")...)
+	for name, r := range map[string]run{"scaffold.sh": sh, "engine": gr} {
+		if n := strings.Count(r.stdout, `"Dockerfile"`); n != 1 {
+			t.Errorf("%s lists Dockerfile %d times in skipped", name, n)
+		}
 	}
-	// 2. A rejected choice found after the target is created leaves an empty directory behind.
-	sh = runBash(t, kit, filepath.Join(base, "sh"), "", split("--name Bad newdir"))
-	gr = runEngine(filepath.Join(base, "go"), "", split("--name Bad newdir"))
-	_, shErr := os.Stat(filepath.Join(base, "sh", "newdir"))
-	_, goErr := os.Stat(filepath.Join(base, "go", "newdir"))
-	if sh.code != 1 || gr.code != 1 || shErr != nil || !os.IsNotExist(goErr) {
-		t.Errorf("rejected name: scaffold.sh leaves the directory (bug: %v), the engine must not (%v)", shErr == nil, goErr)
-	}
-	// 3. An add-on listed twice is copied, stamped and shown twice by scaffold.sh.
-	sh = runBash(t, kit, filepath.Join(base, "sh"), "", split("--addons celery,celery --json --dry-run q"))
-	gr = runEngine(filepath.Join(base, "go"), "", split("--addons celery,celery --json --dry-run q"))
-	if !strings.Contains(sh.stdout, `"addons": ["celery", "celery"]`) || !strings.Contains(gr.stdout, `"addons": ["celery"]`) {
-		t.Errorf("repeated add-on:\nscaffold.sh: %.200s\nengine: %.200s", sh.stdout, gr.stdout)
-	}
-	// 4. scaffold.sh chmods the project's own scripts/*.sh even when it skips them; the engine changes
-	// nothing it didn't write.
+	// 2. A choice rejected after the directory would be created leaves nothing behind.
+	both("2", split("--name Bad newdir")...)
+	both("2", split("--agents bogus newdir2")...)
 	for _, side := range []string{"sh", "go"} {
-		write(filepath.Join(base, side, "m", "scripts", "mine.sh"), "echo mine\n", 0o644)
+		for _, d := range []string{"newdir", "newdir2"} {
+			if _, err := os.Stat(filepath.Join(base, side, "2", d)); err == nil {
+				t.Errorf("%s: a rejected scaffold left %s behind", side, d)
+			}
+		}
 	}
-	runBash(t, kit, filepath.Join(base, "sh"), "", split("--lang none --ci none m"))
-	runEngine(filepath.Join(base, "go"), "", split("--lang none --ci none m"))
-	shSt, _ := os.Stat(filepath.Join(base, "sh", "m", "scripts", "mine.sh"))
-	goSt, _ := os.Stat(filepath.Join(base, "go", "m", "scripts", "mine.sh"))
-	if shSt == nil || goSt == nil || shSt.Mode().Perm()&0o100 == 0 || goSt.Mode().Perm() != 0o644 {
-		t.Errorf("existing script modes: scaffold.sh %v (bug: made executable), engine %v (want -rw-r--r--)", shSt.Mode(), goSt.Mode())
+	// 3. An add-on or agent listed twice counts once.
+	sh, gr = both("3", split("--addons celery,celery --agents codex,codex --json --dry-run q")...)
+	for name, r := range map[string]run{"scaffold.sh": sh, "engine": gr} {
+		if !strings.Contains(r.stdout, `"addons": ["celery"]`) || !strings.Contains(r.stdout, `"agents": ["codex"]`) {
+			t.Errorf("%s repeats an add-on or agent: %.300s", name, r.stdout)
+		}
 	}
-	// 5. An add-on name is checked against a directory, so a path is accepted and the run then fails
-	// half-way through copying.
-	sh = runBash(t, kit, filepath.Join(base, "sh"), "", split("--addons ../addons --dry-run r"))
-	gr = runEngine(filepath.Join(base, "go"), "", split("--addons ../addons --dry-run r"))
-	if gr.code != 1 || !strings.Contains(gr.stderr, "unknown add-on '../addons'") {
-		t.Errorf("add-on path: engine exit %d %q, want the unknown add-on error (scaffold.sh: exit %d)", gr.code, gr.stderr, sh.code)
+	// 4. The project's own scripts keep their modes.
+	for _, side := range []string{"sh", "go"} {
+		write(filepath.Join(base, side, "4", "m", "scripts", "mine.sh"), "echo mine\n", 0o644)
+	}
+	both("4", split("--lang none --ci none m")...)
+	for _, side := range []string{"sh", "go"} {
+		if st, err := os.Stat(filepath.Join(base, side, "4", "m", "scripts", "mine.sh")); err != nil || st.Mode().Perm() != 0o644 {
+			t.Errorf("%s changed the mode of the project's own script", side)
+		}
+	}
+	// 5. An add-on name is one of the add-ons, not a path.
+	sh, gr = both("5", split("--addons ../addons r")...)
+	for name, r := range map[string]run{"scaffold.sh": sh, "engine": gr} {
+		if r.code != 1 || r.stderr != "error: unknown add-on '../addons' (django, celery, ai, postgres)\n" {
+			t.Errorf("%s: add-on path: exit %d %q", name, r.code, r.stderr)
+		}
+	}
+	// 6. Files are listed in the same order everywhere (byte order within a layer), so the reports are
+	// compared unsorted by every other test here; check it directly once too.
+	sh, gr = both("6", split("--lang python --json --dry-run o")...)
+	if strings.ReplaceAll(sh.stdout, filepath.Join(base, "sh"), "") != strings.ReplaceAll(gr.stdout, filepath.Join(base, "go"), "") {
+		t.Errorf("reports differ:\n%s\n%s", sh.stdout, gr.stdout)
 	}
 }

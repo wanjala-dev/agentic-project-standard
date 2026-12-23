@@ -1,0 +1,14 @@
+# Encore v2, self-hosted (never Encore Cloud): services with Express and Postgres.
+schema = 1
+description = "Encore framework (self-hosted): services, Express gateway, Postgres"
+tree = "files"
+executable = ["scripts/*.sh"]
+lang = "typescript"
+# Encore builds the image, runs the services and owns the module layout, so these stack files go.
+omit = ["src/main.ts", "tests/main.test.ts", "tsconfig.build.json", "Dockerfile", "knip.json", ".dependency-cruiser.cjs", "src/modules/shared_kernel/index.ts", "scripts/new-module.sh", "compose.yml"]
+implies = [{ addon = "postgres" }]   # the starter stores notes in Postgres
+files = [{ src = "RULES.md", dest = ".claude/rules/encore.md" }]
+
+[[requires]]
+when = { lang_not = ["", "typescript"] }
+error = "--framework encore needs --lang typescript"

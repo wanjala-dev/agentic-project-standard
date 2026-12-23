@@ -5,8 +5,8 @@
 #
 # Conditions ("when") are tables whose keys are AND-ed: lang = "python", framework = ["django", "flask"],
 # deploy_not = "none", addons_has = "postgres", addons_lacks = "ai", ddd = true, any = [{...}, {...}].
-# ${name} refers to an answer, a derived value (k8s_name, stack_line, python_nodot, kit_version) or a
-# [[value]] below.
+# ${name} refers to an answer, a derived value (k8s_name, ruby_app, stack_line, python_nodot,
+# kit_version) or a [[value]] below.
 schema = 1
 
 # Never copied from any layer: editor and tool caches that may sit in a kit checkout.
@@ -282,6 +282,11 @@ value = "its public API"
 name = "arch_tests_dir"
 value = "your architecture tests"
 
+[[value]]   # shown in Ruby's next steps
+name = "ruby_version"
+file = "stacks/ruby/files/.ruby-version"
+strip = "ruby-"
+
 [[value]]   # the Stop hook's architecture-test command (.claude/arch-tests.cmd); empty: none
 name = "arch_cmd"
 value = ""
@@ -331,8 +336,52 @@ when = { lang = "python", framework = "flask" }
 text = "Run it: uv run python -m config.main   (http://localhost:8080/healthz)"
 
 [[next]]
-when = { lang = "none" }
+when = { lang = "typescript", framework = "encore" }
+text = "npm install && (cd services/api && npm install) && scripts/install-tools.sh && scripts/check.sh   (commit both package-lock.json files)"
+
+[[next]]
+when = { lang = "typescript", framework = "encore" }
+text = "Run it: DISABLE_ENCORE_TELEMETRY=1 .tools/bin/encore run   (Encore starts Postgres itself; no Docker, no account)"
+
+[[next]]
+when = { lang = "typescript", framework_not = "encore" }
+text = "npm install && scripts/install-tools.sh && scripts/check.sh   (commit package-lock.json)"
+
+[[next]]
+when = { lang = "go" }
+text = "scripts/install-tools.sh golangci-lint govulncheck && scripts/check.sh   (module: ${module})"
+
+[[next]]
+when = { lang = "rust" }
+text = "scripts/install-tools.sh cargo-deny cargo-llvm-cov && scripts/check.sh"
+
+[[next]]
+when = { lang = "ruby" }
+text = "bundle lock --add-platform x86_64-linux aarch64-linux && bundle install && scripts/install-tools.sh   (commit Gemfile.lock; Ruby ${ruby_version})"
+
+[[next]]
+when = { lang = "ruby" }
+text = "docker compose up -d --wait && bin/rails db:prepare && scripts/check.sh   (tests and the schema check need Postgres; .env.example)"
+
+[[next]]
+when = { lang = "none", iac = "none" }
 text = "scripts/install-tools.sh, then add your stack's steps to scripts/check.sh"
+
+[[next]]
+when = { iac_not = "none" }
+text = "Set the account IDs, region and repository in live/*/env.tf and bootstrap/env.tf (the only files where an account ID may appear)"
+
+[[next]]
+when = { iac_not = "none" }
+text = "scripts/install-tools.sh && scripts/check.sh   (installs the pinned tofu; the gate needs no AWS credentials)"
+
+[[next]]
+when = { iac_not = "none" }
+text = "Bootstrap the state bucket, KMS key and GitHub OIDC roles once, by hand: docs/runbooks/bootstrap.md"
+
+[[next]]
+when = { lang = "typescript", framework = "encore" }
+text = "Container: scripts/container.sh build (the Encore image + the migrations image; self-hosting: docs/runbooks/encore.md)"
 
 [[next]]
 when = { lang_not = ["none"], framework_not = "encore" }
@@ -349,6 +398,18 @@ text = "Kubernetes: scripts/install-tools.sh kubectl k3d && scripts/k8s.sh up &&
 [[next]]
 when = { lang = "python", line_length_not = "" }
 text = "You changed the line length: reformat once with 'uv run ruff format .' before the first check."
+
+[[next]]
+when = { lang = "typescript", line_length_not = "" }
+text = "You changed the line length: reformat once with 'npm run format:write' before the first check."
+
+[[next]]
+when = { lang = "rust", line_length_not = "" }
+text = "You changed the line length: reformat once with 'cargo fmt --all' before the first check."
+
+[[next]]
+when = { iac_not = "none", ci = "github" }
+text = "On GitHub: create environments dev and prod (prod with required reviewers) and set the repository variables AWS_PLAN_ROLE_ARN, AWS_APPLY_ROLE_ARN and AWS_REGION (docs/runbooks/plan-apply.md)"
 
 [[next]]
 when = { ci = "github" }

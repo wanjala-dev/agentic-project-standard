@@ -1,0 +1,4 @@
+# GitLab CI pipeline for Rails (beside a pinned Postgres): it runs scripts/check.sh.
+schema = 1
+description = "GitLab CI: Rails (beside a pinned Postgres)"
+tree = "."

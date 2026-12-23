@@ -179,16 +179,17 @@ kit's, so it no longer needs a checkout.
 
 ### 7. scaffold.sh bugs the parity test found
 
-The engine fixes them; scaffold.sh gets the same fixes in step 2. Each is proven in `TestParityKnownBashBugs`, and the comparison
-normalizes only these:
+Fixed in both in step 2 (v0.13.0), and kept fixed by `TestParityFixedBashBugs`; since then the comparison
+normalizes nothing but the temporary directories' paths:
 1. A file two layers provide that already exists is listed twice in `skipped`.
 2. A choice rejected after the target directory is created (name, add-on, agent) leaves an empty directory.
 3. An add-on or agent listed twice is copied, stamped and reported twice.
 4. `chmod +x scripts/*.sh .claude/hooks/*.sh` changes the project's own scripts even when they were skipped.
 5. Add-on names are checked against a directory, so `--addons ../addons` is accepted and the run fails
    half-way through copying.
-6. Within a layer, files are listed in `find`'s readdir order, which depends on the filesystem; the
-   engine lists them sorted. (The comparison sorts `copied` and `skipped`; the trees are compared exactly.)
+6. Within a layer, files were listed in `find`'s readdir order, which depends on the filesystem. Both now
+   list them in byte order of the path (`LC_ALL=C sort -z`), and copy single files (rules, templates)
+   most specific first, like the trees, so `copied` is the same list in the same order everywhere.
 
 ## Delivery
 
@@ -199,9 +200,12 @@ normalizes only these:
    ported in step 2. Parity: a seeded covering array over 11 dimensions (every pair of supported values,
    57 option sets), 43 fixed cases (existing files, interactive answers, legacy forms, every rejection,
    `--iac` included), re-scaffolding, in the `cli` self-test section.
-2. The remaining stacks, frameworks, deploy targets and CI variants (OpenTofu included), the Go
-   starter's `go.mod.tmpl`, the scaffold.sh fixes above; parity for every combination of the core
-   self-test's leftover scan and the cli section's option sets.
+2. **Every layer described** (v0.13.0): TypeScript and Encore, Go (its `go.mod` is now `go.mod.tmpl`,
+   restored by `renames`), Rust, Ruby and Rails (`ruby_app` derived; `ruby_version` read from the kit's
+   `.ruby-version` by a file-sourced value), OpenTofu, the Encore and Rails deploy layers and every CI
+   variant; the scaffold.sh fixes above. Parity, compared in order with no normalization: a covering
+   array over every stack (94 option sets), 81 fixed cases including all 27 combinations of the core
+   self-test's leftover scan, the cli section's option sets, interactive runs for each stack and `--iac`.
 3. Doctor in Go, with parity.
 4. The switch: `aps new` and `aps doctor` use the engine; scaffold.sh and doctor.sh become launchers or
    are removed; GoReleaser config and the release workflow; VERSION.

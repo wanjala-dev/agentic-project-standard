@@ -1,0 +1,19 @@
+# The Go stack: golangci-lint (gofumpt), go test -race with a coverage floor, govulncheck, go/parser
+# architecture tests, a net/http server.
+schema = 1
+description = "Go: golangci-lint, go test -race, govulncheck, architecture tests, net/http"
+tree = "files"
+executable = ["scripts/*.sh"]
+# go:embed skips a directory holding a go.mod (another module), so the kit keeps it as go.mod.tmpl.
+renames = { "go.mod.tmpl" = "go.mod" }
+files = [{ src = "RULES.md", dest = ".claude/rules/go.md" }]
+
+[values]
+public_api = "the module's root package"
+arch_tests_dir = "`internal/architecture/`"
+arch_cmd = "go test ./internal/architecture/..."
+
+[[transform]]
+files = ["**/*.go", "go.mod", ".golangci.yml"]
+replace = "__GO_MODULE__"
+with = "${module}"
