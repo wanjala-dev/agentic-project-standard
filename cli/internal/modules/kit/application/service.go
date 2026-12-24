@@ -26,12 +26,12 @@ type Locator interface {
 	Override(explicit string) (k Kit, ok bool, err error)
 }
 
-// Engine is the scaffolding engine, run with scaffold.sh's command line. kitDir "" is the embedded kit.
+// Engine is the scaffolding engine, run with its command line. kitDir "" is the embedded kit.
 type Engine interface {
 	Scaffold(ctx context.Context, kitDir, workDir string, args []string) int
 }
 
-// DoctorEngine is doctor, run with doctor.sh's command line. kitDir "" is the embedded kit.
+// DoctorEngine is doctor, run with its command line. kitDir "" is the embedded kit.
 type DoctorEngine interface {
 	Run(ctx context.Context, kitDir, workDir string, args []string) int
 }
@@ -102,11 +102,11 @@ func (s *Service) Scaffold(ctx context.Context, c ScaffoldCommand) (int, error) 
 	if c.Target != "" {
 		args = append(args, c.Target)
 	}
-	return s.ScaffoldArgs(ctx, c.KitDir, c.WorkDir, args)
+	return s.scaffoldArgs(ctx, c.KitDir, c.WorkDir, args)
 }
 
-// ScaffoldArgs scaffolds with scaffold.sh's command line, verbatim (what scaffold.sh runs).
-func (s *Service) ScaffoldArgs(ctx context.Context, explicit, workDir string, args []string) (int, error) {
+// scaffoldArgs finds the kit and runs the engine with its command line.
+func (s *Service) scaffoldArgs(ctx context.Context, explicit, workDir string, args []string) (int, error) {
 	dir, err := s.kitDir(explicit)
 	if err != nil {
 		return 0, err
@@ -123,11 +123,11 @@ func (s *Service) Doctor(ctx context.Context, c DoctorCommand) (int, error) {
 	if c.Target != "" {
 		args = append(args, c.Target)
 	}
-	return s.DoctorArgs(ctx, c.KitDir, c.WorkDir, args)
+	return s.doctorArgs(ctx, c.KitDir, c.WorkDir, args)
 }
 
-// DoctorArgs audits with doctor.sh's command line, verbatim (what doctor.sh runs).
-func (s *Service) DoctorArgs(ctx context.Context, explicit, workDir string, args []string) (int, error) {
+// doctorArgs finds the kit and runs doctor with its command line.
+func (s *Service) doctorArgs(ctx context.Context, explicit, workDir string, args []string) (int, error) {
 	dir, err := s.kitDir(explicit)
 	if err != nil {
 		return 0, err

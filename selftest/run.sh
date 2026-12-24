@@ -7,15 +7,18 @@
 # core     = scaffold options + agent hooks (needs git, jq)
 # security = pinned installer, secret scan, vulnerable-dependency scan, git commit hook (needs network)
 # django   = --framework django against real Postgres (pgvector) and Valkey containers (needs docker)
-# cli      = the aps command (cli/): lint, unit tests, the Go engine's parity with scaffold.sh and the Go
-#            doctor's with doctor.sh, and aps new/doctor/check/add module against the real scripts
-#            (needs go >= 1.21, jq and network)
+# cli      = the aps command (cli/): lint, unit tests, and aps new/doctor/check/add module against real
+#            projects and their scripts (needs go >= 1.21, jq and network)
 # iac      = --iac opentofu: the gate on a clean scaffold, and every planted policy mistake caught
 #            (keyless; needs curl, python3, jq and network; never touches a cloud account)
 # deploy   = --deploy k8s on a throwaway k3d cluster: phased deploy, NetworkPolicy and Pod Security
 #            enforcement, a failing migration (needs docker and network; never touches other clusters)
 # Each language section needs its toolchain (uv / node+npm / go >= 1.21 / cargo) and network.
 # Missing toolchains are reported as SKIPPED, never as passed; CI runs every section.
+#
+# Every section scaffolds with aps, the kit's command-line tool: $APS_BIN when it is set (an aps binary you
+# trust), otherwise built once from this checkout (needs Go 1.27+). Either way the kit it scaffolds from is
+# this checkout's, not the one embedded in the binary.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tmp="$(mktemp -d)"
@@ -31,7 +34,18 @@ info() { printf '  info  %s\n' "$1"; }
 expect_exit() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected exit $2, got $3)"; fi; }
 quiet() { "$@" >"$tmp/last.log" 2>&1; }
 show_log() { sed 's/^/        /' "$tmp/last.log" | tail -25; }
-scaffold() { "$here/scaffold.sh" "$@" >"$tmp/scaffold.log" 2>&1 || { bad "scaffold $*"; cat "$tmp/scaffold.log"; return 1; }; }
+aps_bin="${APS_BIN:-}"
+build_aps() {
+  [ -n "$aps_bin" ] && return 0
+  aps_bin="$tmp/bin/aps"; mkdir -p "$tmp/bin"
+  if ! command -v go >/dev/null 2>&1 || ! (cd "$here" && go build -o "$aps_bin" ./cli/cmd/aps) >"$tmp/build.log" 2>&1; then
+    echo "selftest: no aps to scaffold with. Install Go 1.27+ (aps is built from this checkout) or set APS_BIN to an aps binary." >&2
+    [ -s "$tmp/build.log" ] && tail -5 "$tmp/build.log" >&2
+    exit 2
+  fi
+}
+aps() { APS_KIT_DIR="$here" "$aps_bin" "$@"; }
+scaffold() { aps new "$@" >"$tmp/scaffold.log" 2>&1 || { bad "scaffold $*"; cat "$tmp/scaffold.log"; return 1; }; }
 gitinit() { git config user.email selftest@example.invalid; git config user.name selftest; }
 commit_all() { git add -A >/dev/null && git commit -qm "${1:-init}" --no-verify; }
 # A fake but realistically shaped AWS key pair, assembled at runtime so no scanner flags this file.
@@ -109,7 +123,8 @@ gate_clean() { # run the full gate on a clean scaffold
 section_core() {
   echo "== core: scaffold options"
   local p="$tmp/core"
-  scaffold "$p/legacy" python legacy && [ -f "$p/legacy/pyproject.toml" ] && ok "legacy form (<dir> python <name>)"
+  if aps new "$p/legacy" python legacy >/dev/null 2>&1; then bad "the old positional form (<dir> python <name>) is still accepted"
+  else [ ! -e "$p/legacy" ] && ok "the directory is the only positional argument (the old <dir> python <name> form is refused)" || bad "a refused command line still wrote files"; fi
   scaffold --lang none --name plain "$p/plain" && [ ! -f "$p/plain/pyproject.toml" ] && [ -x "$p/plain/scripts/check.sh" ] && ok "--lang none gives the common kit with a check script"
   scaffold --lang python --profile prototype "$p/proto" && [ ! -d "$p/proto/tests/architecture" ] \
     && [ "$(jq '.hooks | has("Stop")' "$p/proto/.claude/settings.json")" = false ] \
@@ -137,18 +152,18 @@ section_core() {
   grep -q 'python:3.13-bookworm' "$p/prefs/.gitlab-ci.yml" && grep -q '>=3.13' "$p/prefs/pyproject.toml" && grep -q 'line-length = 100' "$p/prefs/pyproject.toml" \
     && grep -q 'trailers on commits are fine' "$p/prefs/AGENTS.md" && ! grep -rq '__[A-Z_]*__' "$p/prefs/AGENTS.md" "$p/prefs/.gitlab-ci.yml" \
     && ok "preferences (--python, --line-length, --ai-attribution) are applied" || bad "preferences not applied"
-  "$here/scaffold.sh" --lang rust --json --dry-run "$p/dry" > "$tmp/dry.json" 2>/dev/null
+  aps new --lang rust --json --dry-run "$p/dry" > "$tmp/dry.json" 2>/dev/null
   [ "$(jq -r '.dry_run and (.copied | length > 10) and .lang == "rust"' "$tmp/dry.json")" = true ] && [ ! -e "$p/dry" ] && ok "--json --dry-run reports the plan and writes nothing" || bad "--json --dry-run"
-  "$here/scaffold.sh" --iac opentofu --json "$p/iac-json" > "$tmp/iac.json" 2>/dev/null
+  aps new --iac opentofu --json "$p/iac-json" > "$tmp/iac.json" 2>/dev/null
   [ "$(jq -r '.iac + " " + .lang + " " + (.copied | map(select(. == "live/dev/env.tf")) | length | tostring)' "$tmp/iac.json")" = "opentofu none 1" ] \
     && [ "$(jq -r '.iac' "$p/iac-json/.agentic-standard.json")" = opentofu ] && [ "$(jq -r '.iac' "$p/prod/.agentic-standard.json")" = none ] \
     && ok "--iac opentofu is recorded in --json and the stamp (iac: none for an app)" || bad "--iac in --json / stamp"
-  if "$here/scaffold.sh" --lang go --addons django "$p/bad" >/dev/null 2>&1; then bad "django with go accepted"; else ok "rejects django add-on for non-python"; fi
-  if "$here/scaffold.sh" --lang cobol "$p/bad2" >/dev/null 2>&1; then bad "unknown lang accepted"; else ok "rejects unknown language"; fi
-  printf '%s\n' "$p/ia" go "postgres" product gitlab k8s ia-svc example.com/acme/ia | "$here/scaffold.sh" --interactive >/dev/null 2>&1
+  if aps new --lang go --addons django "$p/bad" >/dev/null 2>&1; then bad "django with go accepted"; else ok "rejects django add-on for non-python"; fi
+  if aps new --lang cobol "$p/bad2" >/dev/null 2>&1; then bad "unknown lang accepted"; else ok "rejects unknown language"; fi
+  printf '%s\n' "$p/ia" go "postgres" product gitlab k8s ia-svc example.com/acme/ia | aps new --interactive >/dev/null 2>&1
   grep -q "module example.com/acme/ia" "$p/ia/go.mod" 2>/dev/null && grep -q "Profile: product" "$p/ia/AGENTS.md" \
     && [ -f "$p/ia/.claude/rules/postgres.md" ] && [ -f "$p/ia/.gitlab-ci.yml" ] && [ -f "$p/ia/deploy/k3d/cluster.yaml" ] && ok "interactive answers drive the scaffold" || bad "interactive scaffold"
-  printf '%s\n' "$p/ia-iac" opentofu service github ia-infra | "$here/scaffold.sh" --interactive >/dev/null 2>&1
+  printf '%s\n' "$p/ia-iac" opentofu service github ia-infra | aps new --interactive >/dev/null 2>&1
   [ "$(jq -r .iac "$p/ia-iac/.agentic-standard.json" 2>/dev/null)" = opentofu ] && [ -f "$p/ia-iac/live/prod/env.tf" ] && [ -f "$p/ia-iac/.github/workflows/apply.yml" ] \
     && ok "interactive mode offers opentofu (an infrastructure repo)" || bad "interactive iac scaffold"
   echo "== core: containers and --deploy"
@@ -169,10 +184,10 @@ section_core() {
   scaffold --lang typescript --deploy k8s "$p/k8s-nopg"
   ! grep -q 'components' "$p/k8s-nopg/deploy/k8s/overlays/local/kustomization.yaml" && [ ! -e "$p/k8s-nopg/deploy/k8s/components" ]     && ok "without postgres, no database component" || bad "database component without the add-on"
   [ "$(jq -r .deploy "$d/.agentic-standard.json")" = k8s ] && grep -q 'deploy: k8s' "$d/AGENTS.md" && ok "deploy target recorded in the stamp and AGENTS.md" || bad "deploy not recorded"
-  if "$here/scaffold.sh" --lang none --deploy k8s "$p/bad3" >/dev/null 2>&1; then bad "--deploy k8s without a language accepted"; else ok "rejects --deploy k8s without a language stack"; fi
-  if "$here/scaffold.sh" --lang go --deploy nomad "$p/bad4" >/dev/null 2>&1; then bad "unknown deploy target accepted"; else ok "rejects an unknown deploy target"; fi
+  if aps new --lang none --deploy k8s "$p/bad3" >/dev/null 2>&1; then bad "--deploy k8s without a language accepted"; else ok "rejects --deploy k8s without a language stack"; fi
+  if aps new --lang go --deploy nomad "$p/bad4" >/dev/null 2>&1; then bad "unknown deploy target accepted"; else ok "rejects an unknown deploy target"; fi
   scaffold --lang python --python 3.13 "$p/py313"
-  grep -q '^FROM python:3.13-slim-bookworm$' "$p/py313/Dockerfile" && [ "$("$here/doctor.sh" --json "$p/py313" | jq -r '.checks[] | select(.id == "images-pinned") | .status')" = warn ]     && ok "--python 3.13 drops the 3.14 digest and doctor flags the unpinned base until it's re-pinned" || bad "--python base image handling"
+  grep -q '^FROM python:3.13-slim-bookworm$' "$p/py313/Dockerfile" && [ "$(aps doctor --json "$p/py313" | jq -r '.checks[] | select(.id == "images-pinned") | .status')" = warn ]     && ok "--python 3.13 drops the 3.14 digest and doctor flags the unpinned base until it's re-pinned" || bad "--python base image handling"
 
   # architecture.md §3 is the single source of the module layout: the layout tests of every stack and
   # every scaffolded starter module must match it (selftest/layout_matches_architecture.py).
@@ -182,7 +197,7 @@ section_core() {
   scaffold --framework django --name lay-dj "$p/lay-dj" && (cd "$p/lay-dj" && quiet scripts/new-module.sh orders --domain --persistence)
   scaffold --framework flask --name lay-fl "$p/lay-fl"
   scaffold --lang ruby --name lay-rb "$p/lay-rb" && (cd "$p/lay-rb" && quiet scripts/new-module.sh orders --domain)
-  if "$here/scaffold.sh" --lang ruby --framework none "$p/bad6" >/dev/null 2>&1; then bad "--lang ruby --framework none accepted"; else ok "Ruby is supported through Rails (--lang ruby --framework none is refused)"; fi
+  if aps new --lang ruby --framework none "$p/bad6" >/dev/null 2>&1; then bad "--lang ruby --framework none accepted"; else ok "Ruby is supported through Rails (--lang ruby --framework none is refused)"; fi
   scaffold --framework rails --ci gitlab --name rb-gl "$p/rb-gl"; scaffold --framework rails --ci buildkite --name rb-bk "$p/rb-bk"; scaffold --framework rails --name rb-gh "$p/rb-gh"
   scaffold --framework django --ci gitlab --name dj-gl "$p/dj-gl"; scaffold --framework django --ci buildkite --name dj-bk "$p/dj-bk"; scaffold --framework django --name dj-gh "$p/dj-gh"
   scaffold --lang python --ci gitlab --name py-gl "$p/py-gl"
@@ -195,7 +210,7 @@ section_core() {
   grep -q 'python:3.14-bookworm' "$p/dj-bk/.buildkite/compose.ci.yml" || db_ci=false
   $db_ci && ok "Rails and Django pipelines (GitHub, GitLab, Buildkite) run the gate beside a pinned Postgres; plain Python has none" || bad "database CI services"
   grep -q 'package-ecosystem: bundler' "$p/rb-gh/.github/dependabot.yml" && ok "Dependabot updates the Gemfile.lock pins" || bad "ruby dependabot"
-  if "$here/scaffold.sh" --framework encore --lang python "$p/bad5" >/dev/null 2>&1; then bad "--framework encore with --lang python accepted"; else ok "rejects a framework with the wrong language"; fi
+  if aps new --framework encore --lang python "$p/bad5" >/dev/null 2>&1; then bad "--framework encore with --lang python accepted"; else ok "rejects a framework with the wrong language"; fi
   scaffold --framework encore --ci gitlab --name enc-gl "$p/enc-gl"; scaffold --framework encore --ci buildkite --name enc-bk "$p/enc-bk"
   scaffold --lang typescript --ci gitlab --name ts-gl "$p/ts-gl"
   grep -q 'node:26.15.1-trixie' "$p/enc-gl/.gitlab-ci.yml" && grep -q 'user: node' "$p/enc-gl/.gitlab-ci.yml" && grep -q 'docker-buildx' "$p/enc-gl/.gitlab-ci.yml" \
@@ -210,7 +225,7 @@ section_core() {
     for ci in $cis; do
       n=$(printf '%s' "$spec $ci" | tr -cd 'a-z' | cut -c1-30)
       # shellcheck disable=SC2086 # spec is a list of flags
-      "$here/scaffold.sh" $spec --ci "$ci" --name zebra-api "$d/$n" >/dev/null 2>&1 || leftovers+="scaffold failed: $spec $ci; "
+      aps new $spec --ci "$ci" --name zebra-api "$d/$n" >/dev/null 2>&1 || leftovers+="scaffold failed: $spec $ci; "
     done
   done
   leftovers+=$(grep -rlE '__[A-Z][A-Z0-9_]+__' "$d" --exclude-dir=.git | xargs grep -lvE '__(init|main|name|file|dirname|tests)__' 2>/dev/null | head -3 | tr '\n' ' ')
@@ -359,18 +374,18 @@ section_core() {
   scripts/wt.sh done invoices >/dev/null && scripts/wt.sh done search >/dev/null && [ "$(scripts/wt.sh claims)" = "no active claims" ] && [ ! -d "$w1" ] && ok "wt.sh done removes the worktree and the claim" || bad "wt.sh done"
 
   echo "== core: doctor"
-  "$here/doctor.sh" --json . > "$tmp/doc.json"; expect_exit "doctor fails a fresh scaffold (AGENTS.md unfilled, no lockfile)" 1 $?
+  aps doctor --json . > "$tmp/doc.json"; expect_exit "doctor fails a fresh scaffold (AGENTS.md unfilled, no lockfile)" 1 $?
   [ "$(jq -r '[.checks[] | select(.status == "fail") | .id] | sort | join(",")' "$tmp/doc.json")" = "agents-md,lockfile" ] && ok "doctor names exactly those two failures, each with a fix" || bad "doctor failures: $(jq -c '[.checks[] | select(.status == "fail") | .id]' "$tmp/doc.json")"
   sed -i.bak -E 's/<(One paragraph|e\.g\.|name —|one command|Add versions|Traps that)[^>]*>/filled in/' AGENTS.md && rm -f AGENTS.md.bak; touch uv.lock; git add -A >/dev/null
-  "$here/doctor.sh" --json . > "$tmp/doc.json"; expect_exit "doctor passes once those are fixed" 0 $?
+  aps doctor --json . > "$tmp/doc.json"; expect_exit "doctor passes once those are fixed" 0 $?
   git rm -q --cached uv.lock; rm uv.lock; git checkout -q AGENTS.md 2>/dev/null
   sed -i.bak 's/"version": "[^"]*"/"version": "0.0.1"/' .agentic-standard.json && rm -f .agentic-standard.json.bak
-  [ "$("$here/doctor.sh" --json . | jq -r '.checks[] | select(.id == "version") | .status')" = warn ] && ok "doctor warns when the project is behind the standard's version" || bad "doctor version drift"
+  [ "$(aps doctor --json . | jq -r '.checks[] | select(.id == "version") | .status')" = warn ] && ok "doctor warns when the project is behind the standard's version" || bad "doctor version drift"
   git checkout -q .agentic-standard.json 2>/dev/null
   local bare="$tmp/bare"; mkdir -p "$bare/.github/workflows"
   ( cd "$bare" && git init -q -b main && gitinit && printf '{"name":"x"}\n' > package.json && printf 'K=v\n' > .env \
     && printf 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n' > .github/workflows/ci.yml && commit_all )
-  "$here/doctor.sh" --json "$bare" > "$tmp/doc.json"
+  aps doctor --json "$bare" > "$tmp/doc.json"
   [ "$(jq -r '.scaffolded == false and .lang == "typescript" and ([.checks[] | select(.status == "fail") | .id] | contains(["actions-pinned", "tracked-secrets", "gate", "ci"]))' "$tmp/doc.json")" = true ] \
     && ok "doctor audits an existing, never-scaffolded repo (unpinned action, committed .env, no gate)" || bad "doctor on a bare repo"
   if command -v claude >/dev/null 2>&1; then
@@ -514,7 +529,7 @@ section_django() {
   grep -q 'added for django: postgres celery ai' "$tmp/scaffold.log" && ok "--framework django brings the postgres, celery and ai add-ons" || bad "implied add-ons"
   [ -f components/knowledge/application/use_cases/answer.py ] && [ -f infrastructure/persistence/knowledge/migrations/0002_checkpoints.py ] && [ -f .claude/rules/ai.md ] \
     && grep -q '"langgraph>=' pyproject.toml && ok "ai add-on: the knowledge module, its persistence app and migrations, LangGraph, and its rules" || bad "ai add-on files"
-  "$here/scaffold.sh" --framework django --no-ai --name noai "$tmp/dj-noai" >/dev/null 2>&1
+  aps new --framework django --no-ai --name noai "$tmp/dj-noai" >/dev/null 2>&1
   [ ! -e "$tmp/dj-noai/components/knowledge" ] && [ ! -e "$tmp/dj-noai/infrastructure/persistence/knowledge" ] && ! grep -qE '"(langgraph|langchain-core|pgvector)>=' "$tmp/dj-noai/pyproject.toml" \
     && ok "--no-ai leaves the ai add-on out entirely (no module, no dependencies)" || bad "--no-ai"
   [ -f config/settings/base.py ] && [ -f config/settings/local.py ] && [ -f config/settings/dev.py ] && [ -f config/settings/test.py ] && [ -f config/settings/prod.py ] \
@@ -1126,82 +1141,54 @@ section_cli() {
     ok "the aps binary scaffolds from the kit embedded in it (no checkout needed)"
   else bad "scaffolding from the embedded kit"; fi
 
-  echo "== cli: scaffold.sh and doctor.sh launch aps"
-  # With no release of this VERSION published, a checkout with Go builds aps once and runs it.
-  local lc="$tmp/launcher-cache" lr="$tmp/launcher-release" plat rel
-  APS_CACHE_DIR="$lc" APS_RELEASE_BASE_URL="file://$lr" quiet "$here/scaffold.sh" --lang none --ci none "$p/launched" \
-    && [ -x "$lc/aps/checkout/aps" ] && [ -f "$p/launched/scripts/check.sh" ] \
-    && ok "in a checkout with Go, scaffold.sh builds aps from the checkout and scaffolds" || { bad "launcher: build from the checkout"; show_log; }
-  # With no Go and no release, both stop with a message that says what to do.
-  # A PATH with the tools the launcher uses, and no go (or gh).
-  local nogo="$tmp/nogo-bin" t
-  mkdir -p "$nogo"
-  for t in bash sh env cat dirname uname mkdir mktemp rm mv touch find awk sed grep tar gzip curl sha256sum shasum; do
-    command -v "$t" >/dev/null 2>&1 && ln -sf "$(command -v "$t")" "$nogo/$t"
-  done
-  PATH="$nogo" APS_CACHE_DIR="$tmp/empty-cache" APS_RELEASE_BASE_URL="file://$lr" "$here/scaffold.sh" --lang none "$p/nogo" >"$tmp/last.log" 2>&1; rs=$?
-  [ "$rs" = 1 ] && grep -q 'Go 1.27 or later isn.t installed' "$tmp/last.log" && grep -q 'Install Go 1.27+ (https://go.dev/dl/)' "$tmp/last.log" && [ ! -e "$p/nogo" ] \
-    && ok "with no Go and no release, scaffold.sh fails (exit 1) and says how to get aps" || { bad "launcher without Go or a release (exit $rs)"; show_log; }
-  PATH="$nogo" APS_CACHE_DIR="$tmp/empty-cache" APS_RELEASE_BASE_URL="file://$lr" "$here/doctor.sh" . >"$tmp/last.log" 2>&1
-  expect_exit "with no Go and no release, doctor.sh fails as a usage error" 2 $?
-  # A release: downloaded, checked against checksums.txt, cached, run; a tampered one refused. (gh is kept
-  # logged out, so the attestation isn't checked: these archives come from this test, not from a release.)
-  case "$(uname -s)/$(uname -m)" in Linux/x86_64) plat=linux_amd64 ;; Linux/aarch64) plat=linux_arm64 ;; Darwin/arm64) plat=darwin_arm64 ;; Darwin/x86_64) plat=darwin_amd64 ;; esac
-  rel="$lr/v$kitv"; mkdir -p "$rel" "$tmp/relbin" && cp "$bin" "$tmp/relbin/aps"
-  (cd "$tmp/relbin" && tar -czf "$rel/aps_${kitv}_$plat.tar.gz" aps) && (cd "$rel" && aps_sum() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }; aps_sum "aps_${kitv}_$plat.tar.gz" > checksums.txt)
-  local gh_off=(env -u GH_TOKEN -u GITHUB_TOKEN GH_CONFIG_DIR="$tmp/no-gh")
-  "${gh_off[@]}" PATH="$nogo" APS_CACHE_DIR="$tmp/rel-cache" APS_RELEASE_BASE_URL="file://$lr" "$here/scaffold.sh" --lang none --ci none "$p/released" >"$tmp/last.log" 2>&1
-  [ -f "$p/released/scripts/check.sh" ] && [ -f "$tmp/rel-cache/aps/$kitv/$plat/.verified" ] && grep -q 'checksum verified; build provenance not verified' "$tmp/last.log" \
-    && ok "a release is downloaded, checked against its checksums.txt, cached and run (no Go needed)" || { bad "launcher: release download"; show_log; }
-  "${gh_off[@]}" PATH="$nogo" APS_CACHE_DIR="$tmp/rel-cache" APS_RELEASE_BASE_URL="file:///nowhere" "$here/doctor.sh" "$p/released" >/dev/null 2>&1
-  expect_exit "the cached release runs offline (doctor finds the unfilled AGENTS.md)" 1 $?
-  # Tamper with the checksum. Not with a hex digit: one time in sixteen it would be the digit already there.
-  sed -i.bak 's/^./z/' "$rel/checksums.txt" && rm -f "$rel/checksums.txt.bak"
-  "${gh_off[@]}" APS_CACHE_DIR="$tmp/tampered-cache" APS_RELEASE_BASE_URL="file://$lr" "$here/scaffold.sh" --lang none "$p/tampered" >"$tmp/last.log" 2>&1; rs=$?
-  [ "$rs" = 1 ] && grep -q 'does not match the release.s checksums.txt' "$tmp/last.log" && [ ! -e "$p/tampered" ] && [ ! -e "$tmp/tampered-cache/aps/checkout" ] \
-    && ok "a release that doesn't match its checksum is refused, with no fallback to a build" || { bad "launcher: tampered release (exit $rs)"; show_log; }
   export APS_KIT_DIR="$here"
 
-  echo "== cli: aps new is scaffold.sh (through the launcher, built from the checkout)"
-  local i=0 opts same=true
+  echo "== cli: aps new"
+  local i=0 opts all=true out rs
   for opts in "--lang go --profile product --ci gitlab" \
               "--framework django --deploy k8s --agents claude,codex" \
               "--lang typescript --no-ddd --ai-attribution allowed --line-length 100 --name web-app" \
               "--lang none --ci none"; do
-    i=$((i + 1)); mkdir -p "$p/sh/$i" "$p/aps/$i"
+    i=$((i + 1)); mkdir -p "$p/aps/$i"
     # shellcheck disable=SC2086 # word-splitting the option list is intended
-    "$here/scaffold.sh" $opts "$p/sh/$i/demo" >"$tmp/sh.out" 2>&1; local rs=$?
-    # shellcheck disable=SC2086
-    "$bin" new $opts "$p/aps/$i/demo" >"$tmp/aps.out" 2>&1; local ra=$?
-    if [ "$rs $ra" != "0 0" ]; then same=false; bad "new $opts: scaffold.sh exit $rs, aps exit $ra"; continue; fi
-    if ! diff -r -x .git "$p/sh/$i/demo" "$p/aps/$i/demo" >"$tmp/diff.out"; then same=false; bad "aps new $opts: files differ"; head -20 "$tmp/diff.out"; fi
-    if [ "$(cd "$p/sh/$i/demo" && find . -path ./.git -prune -o -type f -perm -u+x -print | sort)" != "$(cd "$p/aps/$i/demo" && find . -path ./.git -prune -o -type f -perm -u+x -print | sort)" ]; then
-      same=false; bad "aps new $opts: executable bits differ"
+    if ! "$bin" new $opts "$p/aps/$i/demo" >"$tmp/aps.out" 2>&1 || ! jq -e '.files | length > 20' "$p/aps/$i/demo/.agentic-standard.json" >/dev/null; then
+      all=false; bad "aps new $opts"; tail -5 "$tmp/aps.out"
     fi
-    [ "$(sed "s#$p/sh/#X/#" "$tmp/sh.out")" = "$(sed "s#$p/aps/#X/#" "$tmp/aps.out")" ] || { same=false; bad "aps new $opts: output differs"; }
   done
-  $same && ok "scaffold.sh (launched) and aps new write the same files, modes and report ($i option sets)"
-  local js ja
-  js=$("$here/scaffold.sh" --lang rust --addons postgres --json --dry-run "$p/dry/demo"; echo "exit=$?")
-  ja=$("$bin" new --lang rust --addons postgres --json --dry-run "$p/dry/demo"; echo "exit=$?")
-  [ "$js" = "$ja" ] && [ ! -e "$p/dry" ] && jq -e '.dry_run' >/dev/null <<<"${ja%exit=*}" && ok "--json --dry-run: identical JSON, nothing written" || bad "--json --dry-run differs"
-  "$here/scaffold.sh" --lang cobol "$p/bad" >/dev/null 2>&1; rs=$?
-  "$bin" new --lang cobol "$p/bad" >/dev/null 2>&1; expect_exit "a rejected scaffold passes its exit code through" "$rs" $?
+  $all && ok "aps new scaffolds each kind of project and stamps it ($i option sets)"
+  # A second run changes nothing: every file is already there, so each is listed as skipped.
+  git -C "$p/aps/1/demo" add -A >/dev/null 2>&1 && git -C "$p/aps/1/demo" -c user.email=selftest@example.invalid -c user.name=selftest commit -qm init --no-verify
+  out=$("$bin" new --lang go --profile product --ci gitlab --json "$p/aps/1/demo" 2>/dev/null)
+  [ "$(jq -r '.copied | length' <<<"$out")" = 0 ] && [ "$(jq -r '.skipped | length > 20' <<<"$out")" = true ] && [ -z "$(git -C "$p/aps/1/demo" status --porcelain)" ] \
+    && ok "run again on a project, aps new overwrites nothing: every file is listed as skipped" || bad "re-run: $(jq -c '{copied: (.copied | length), skipped: (.skipped | length)}' <<<"$out")"
+  out=$("$bin" new --lang rust --addons postgres --json --dry-run "$p/dry/demo" 2>/dev/null)
+  [ ! -e "$p/dry" ] && jq -e '.dry_run and (.copied | length > 20)' >/dev/null <<<"$out" && ok "--json --dry-run: a JSON plan, nothing written" || bad "--json --dry-run"
+  "$bin" new --lang cobol "$p/bad" >"$tmp/last.log" 2>&1; rs=$?
+  [ "$rs" = 1 ] && grep -q "unknown --lang 'cobol'" "$tmp/last.log" && [ ! -e "$p/bad" ] && ok "a rejected choice: exit 1, the reason on stderr, nothing written" || { bad "rejected scaffold (exit $rs)"; show_log; }
+  "$bin" new --help | grep -q -- '--framework none | django | flask (python)' && "$bin" new --help | grep -q '(default: service)' \
+    && ok "aps new --help prints the option reference: what each choice brings, and the defaults" || bad "aps new --help"
+  (cd "$tmp" && : | "$bin" new >"$tmp/last.log" 2>&1); rs=$?
+  [ "$rs" = 1 ] && grep -q 'no target dir given and no terminal to ask on' "$tmp/last.log" && ok "with no directory and no terminal (stdin is a pipe) it says so instead of waiting for input" || { bad "aps new without a terminal (exit $rs)"; show_log; }
+  # The scripts aps replaced are gone, and so are the commands they ran.
+  [ ! -e "$here"/scaffold.sh ] && [ ! -e "$here"/doctor.sh ] && [ ! -e "$here/skills/agentic-project-standard/scaffold.sh" ] && [ ! -e "$here/skills/agentic-project-standard/doctor.sh" ] \
+    && [ ! -e "$here/skills/agentic-project-standard/aps-launch.sh" ] && ! grep -rqE '(scaffold|doctor)\.sh' "$here/skills/agentic-project-standard/SKILL.md" "$here/skills/doctor/SKILL.md" "$here/README.md" \
+    && ok "aps is the only entry point: no scaffold.sh, doctor.sh or launcher, and the docs name none" || bad "a kit script, or a mention of one, is still there"
+  "$bin" __scaffold >/dev/null 2>&1; expect_exit "the hidden command scaffold.sh ran is gone (usage error)" 2 $?
 
   echo "== cli: aps doctor"
-  local target rd ra2 name
+  local rd
   mkdir -p "$p/empty"
-  for target in "$p/sh/1/demo" "$p/empty" "$p/missing"; do
-    name="${target#"$p"/}"
-    "$here/doctor.sh" --json "$target" >"$tmp/d1.json" 2>/dev/null; rd=$?
-    "$bin" doctor --json "$target" >"$tmp/d2.json" 2>/dev/null; ra2=$?
-    if [ "$rd" = "$ra2" ] && cmp -s "$tmp/d1.json" "$tmp/d2.json"; then ok "doctor $name: exit $rd and the JSON report pass through"
-    else bad "doctor $name: doctor.sh exit $rd, aps exit $ra2"; fi
-  done
-  "$bin" doctor --bogus >/dev/null 2>&1; expect_exit "unknown option: usage error, as doctor.sh" 2 $?
+  "$bin" doctor --json "$p/aps/1/demo" >"$tmp/d.json" 2>/dev/null; rd=$?
+  [ "$rd" = 1 ] && jq -e '.scaffolded and .lang == "go" and (.checks | length > 10)' "$tmp/d.json" >/dev/null && ok "doctor on a fresh scaffold: exit 1 (AGENTS.md unfilled) and a JSON report" || bad "doctor on a scaffold (exit $rd)"
+  "$bin" doctor --json "$p/empty" >"$tmp/d.json" 2>/dev/null; rd=$?
+  [ "$rd" = 1 ] && jq -e '.scaffolded | not' "$tmp/d.json" >/dev/null && ok "doctor on a repo that wasn't scaffolded: it audits it all the same" || bad "doctor on an empty directory (exit $rd)"
+  "$bin" doctor --json "$p/missing" >/dev/null 2>&1; expect_exit "doctor on a directory that doesn't exist: usage error" 2 $?
+  "$bin" doctor --bogus >/dev/null 2>&1; expect_exit "unknown option: usage error" 2 $?
+  out=$("$bin" doctor "$p/empty" 2>/dev/null)   # exits 1: captured, so pipefail doesn't decide the check
+  grep -q "aps new \. --lang none" <<<"$out" && ! grep -q 'scaffold\.sh' <<<"$out" && ok "doctor's fix for a repo that wasn't scaffolded is an aps new command" || bad "doctor's scaffold hint"
 
   echo "== cli: aps check"
-  d="$p/sh/4/demo"   # --lang none: shared steps only (format, lint, security, iac, image)
+  d="$p/aps/4/demo"   # --lang none: shared steps only (format, lint, security, iac, image)
   [ "$("$bin" -C "$d" check --list)" = "$("$d/scripts/check.sh" --list)" ] && ok "aps check --list is check.sh --list" || bad "check --list"
   [ "$(cd "$d/docs" && "$bin" check --list)" = "$("$d/scripts/check.sh" --list)" ] && ok "finds the project from a subdirectory" || bad "check from a subdirectory"
   quiet "$bin" -C "$d" check format lint && grep -q 'CHECK PASSED: format lint' "$tmp/last.log" && ok "runs the named steps" || { bad "check format lint"; show_log; }
@@ -1233,6 +1220,7 @@ section_cli() {
 . "$here/selftest/iac.sh"   # section_iac
 
 which="${1:-all}"
+case "$which" in all|core|security|python|django|flask|encore|react|ruby|typescript|go|rust|cli|iac|deploy) build_aps ;; esac
 case "$which" in
   all) section_core; section_security; section_python; section_django; section_flask; section_encore; section_react; section_ruby; section_typescript; section_go; section_rust; section_cli; section_iac; section_deploy ;;
   core|security|python|django|flask|encore|react|ruby|typescript|go|rust|cli|iac|deploy) "section_$which" ;;

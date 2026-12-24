@@ -44,7 +44,7 @@ func TestScaffold(t *testing.T) {
 		t.Errorf("embedded kit: %d %v %+v", code, err, e)
 	}
 	l := &fakeLocator{kit: testKit, ok: true}
-	if _, err := NewService(l, e, e, "9").ScaffoldArgs(t.Context(), "/x", "", []string{"d", "python"}); err != nil || e.kitDir != "/kit" || l.explicit != "/x" {
+	if _, err := NewService(l, e, e, "9").scaffoldArgs(t.Context(), "/x", "", []string{"--lang", "python", "d"}); err != nil || e.kitDir != "/kit" || l.explicit != "/x" {
 		t.Errorf("kit directory: %v %q", err, e.kitDir)
 	}
 	if _, err := NewService(&fakeLocator{err: ErrNotFound}, e, e, "9").Scaffold(t.Context(), ScaffoldCommand{}); !errors.Is(err, ErrNotFound) {

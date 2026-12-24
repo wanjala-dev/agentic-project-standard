@@ -1,6 +1,6 @@
 // Package api is the kit module's driving adapter: the `aps new`, `aps doctor` and `aps version`
-// commands, and the hidden ones scaffold.sh and doctor.sh hand their command lines to. It stays thin:
-// parse flags into a typed command, call the use case, map the result to an exit code.
+// commands. It stays thin: parse flags into a typed command, call the use case, map the result to an
+// exit code.
 package api
 
 import (
@@ -14,8 +14,8 @@ import (
 	"github.com/wanjala-dev/agentic-project-standard/cli/internal/sharedkernel"
 )
 
-// ScaffoldFlag mirrors one option of the scaffolding engine's command line (scaffold.sh's). A test checks
-// the list against the engine's parser, so an option added there and not here (or the reverse) fails.
+// ScaffoldFlag mirrors one option of the scaffolding engine. A test checks the list against the engine's
+// parser, so an option added there and not here (or the reverse) fails.
 type ScaffoldFlag struct {
 	Name   string
 	Bool   bool
@@ -49,6 +49,42 @@ func ScaffoldFlags() []ScaffoldFlag {
 	}
 }
 
+// newOptions is the option reference `aps new --help` prints above cobra's flag list: what each choice
+// brings and its default.
+const newOptions = `Options:
+  --lang      python | typescript | go | rust | ruby | none (default: python; ruby means Rails)
+  --iac       opentofu: an infrastructure repo instead of an app (OpenTofu on AWS: live/<env> roots,
+              modules/, bootstrap/, policy/). Not combinable with --lang, --framework, --deploy or
+              --addons; CI is github or none. No Dockerfile, runtime contract or DDD docs.
+  --framework none | django | flask (python) | encore | react (typescript) | rails (ruby): a runnable app
+              django brings the postgres and celery add-ons, Valkey (Redis-compatible), gunicorn and Flower;
+              encore is Encore v2, self-hosted (never Encore Cloud), with Express and Postgres;
+              react is a frontend: a single-page app (Vite) with the same module layout and
+              architecture tests, its components as the driving adapter, served by nginx;
+              rails is a Rails API on Postgres (Ruby is supported through Rails)
+  --addons    comma list: celery, ai (python only), postgres (any); django = --framework django
+  --no-ai     django without the ai add-on (pgvector, embeddings, LangGraph, a sample knowledge module)
+  --profile   prototype | service | product                 (default: service)
+  --ci        github | gitlab | buildkite | none            (default: github)
+  --deploy    none | k8s: Kustomize manifests + a local k3d cluster  (default: none)
+  --ddd / --no-ddd   strategic DDD docs: glossary, context map, canvas (default: on for product)
+  --agents    comma list of agents to write hook config for: claude, codex, cursor, copilot,
+              gemini, or "all"                              (default: all)
+  --name      project name                                  (default: dir name)
+  --module    Go module path                                (default: example.com/<name>)
+House preferences (defaults shown; change them to fit your team):
+  --ai-attribution none | allowed                           (default: none)
+  --python <version>                                        (default: 3.14)
+  --line-length <n>                                         (default: python 120, ts/rust 110)
+Output:
+  --json      print a machine-readable result on stdout (for agents and scripts)
+  --dry-run   show what would be copied or skipped; write nothing
+  --interactive  ask on stdin even when not a terminal (for scripted answers)
+  --restore   also write the kit's files this project deleted. A re-run leaves them out: the stamp
+              (.agentic-standard.json) lists every file the kit wrote, and for a project stamped
+              before that list existed, git history says what was deleted since
+Every language stack gets a Dockerfile and the runtime contract (docs/runbooks/runtime.md).`
+
 // globals reads the root command's persistent flags.
 func globals(cmd *cobra.Command) (kitDir, workDir string) {
 	kitDir, _ = cmd.Flags().GetString(sharedkernel.FlagKit) // "" when the root doesn't define it
@@ -73,9 +109,9 @@ func NewCmd(svc *application.Service) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "new [dir]",
 		Short: "Scaffold a project from the kit",
-		Long: "Scaffold a project into dir. It never overwrites: existing files are listed as skipped.\n" +
-			"With no dir it asks on the terminal. The kit is the one embedded in aps, unless --kit or\n" +
-			"$" + "APS_KIT_DIR names a kit directory. scaffold.sh runs exactly this.",
+		Long: "Scaffold a project into dir. It never overwrites: anything already present is listed as\n" +
+			"skipped, so you can merge it by hand. With no dir it asks on the terminal. The kit is the one\n" +
+			"embedded in aps, unless --kit or $" + "APS_KIT_DIR names a kit directory.\n\n" + newOptions,
 		Example: "  aps new my-svc --lang go --profile product\n" +
 			"  aps new api --framework django --deploy k8s --json\n" +
 			"  aps new site --lang typescript --dry-run",
@@ -131,8 +167,8 @@ func DoctorCmd(svc *application.Service) *cobra.Command {
 		Use:   "doctor [dir]",
 		Short: "Audit a repo against the standard",
 		Long: "Check whether a repo meets the standard, and say how to fix what doesn't. Read-only.\n" +
-			"Exit code: 0 = no failures (warnings allowed), 1 = at least one failure, 2 = usage error.\n" +
-			"doctor.sh runs exactly this.",
+			"Works on scaffolded repos and on existing repos you want to bring up to standard.\n" +
+			"Exit code: 0 = no failures (warnings allowed), 1 = at least one failure, 2 = usage error.",
 		Example: "  aps doctor\n  aps doctor ../svc --json",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -147,33 +183,6 @@ func DoctorCmd(svc *application.Service) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "machine-readable report on stdout")
 	return cmd
-}
-
-// ScaffoldScriptCmd is what scaffold.sh runs: its command line, verbatim (the legacy positional form,
-// --help and --version included). Hidden: people and agents use scaffold.sh or aps new.
-func ScaffoldScriptCmd(svc *application.Service) *cobra.Command {
-	return &cobra.Command{
-		Use:                "__scaffold [scaffold.sh arguments]",
-		Hidden:             true,
-		DisableFlagParsing: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			code, err := svc.ScaffoldArgs(cmd.Context(), "", "", args)
-			return result(cmd.OutOrStdout(), false, code, err)
-		},
-	}
-}
-
-// DoctorScriptCmd is what doctor.sh runs: its command line, verbatim.
-func DoctorScriptCmd(svc *application.Service) *cobra.Command {
-	return &cobra.Command{
-		Use:                "__doctor [doctor.sh arguments]",
-		Hidden:             true,
-		DisableFlagParsing: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			code, err := svc.DoctorArgs(cmd.Context(), "", "", args)
-			return result(cmd.OutOrStdout(), false, code, err)
-		},
-	}
 }
 
 // versionInfo is `aps version --json`.

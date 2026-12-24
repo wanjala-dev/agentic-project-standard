@@ -65,9 +65,6 @@ func TestRun(t *testing.T) {
 			t.Errorf("%s: %d %q", args, code, errOut)
 		}
 	}
-	if code, out, _ := run(svc, "", "-h"); code != 0 || out != application.Help {
-		t.Errorf("-h: %d", code)
-	}
 	if code, _, errOut := run(application.NewService(repos{dirs: map[string]bool{".": true}}, kits{err: errors.New("boom")}), ""); code != 2 || !strings.Contains(errOut, "boom") {
 		t.Errorf("kit error: %d %q", code, errOut)
 	}

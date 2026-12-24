@@ -25,8 +25,8 @@ builds:
 
 archives:
   - id: aps
-    # aps_<version>_<os>_<arch>.tar.gz with aps at the top level: the name and layout scaffold.sh's
-    # launcher (skills/agentic-project-standard/aps-launch.sh) downloads.
+    # aps_<version>_<os>_<arch>.tar.gz with aps at the top level: the name and layout the install
+    # instructions in README.md and SKILL.md download.
     name_template: "aps_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
     format_overrides:

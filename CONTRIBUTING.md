@@ -5,7 +5,7 @@ Thanks for helping. The one rule: **every claim the standard makes has a test.**
 ## Setup
 ```bash
 git clone https://github.com/wanjala-dev/agentic-project-standard.git && cd agentic-project-standard
-selftest/run.sh core        # needs git, jq, Go 1.27+ (scaffold.sh builds aps from the checkout), uv for the hook tests
+selftest/run.sh core        # needs git, jq, Go 1.27+ (the self-test builds aps from the checkout; or set APS_BIN), uv for the hook tests
 selftest/run.sh security    # needs network
 selftest/run.sh python      # also: typescript, go, rust (each needs its toolchain)
 ```

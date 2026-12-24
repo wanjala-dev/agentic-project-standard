@@ -2,8 +2,8 @@ name: Release
 
 # Publishes aps for a version tag. Only the owner pushes tags (v<VERSION>); nothing else triggers this.
 # GoReleaser (OSS) builds the binaries, archives, checksums.txt and an SBOM per archive; GitHub's attest
-# action then signs build-provenance attestations for every file in checksums.txt, which scaffold.sh's
-# launcher (and anyone: gh attestation verify --repo wanjala-dev/agentic-project-standard <file>) checks.
+# action then signs build-provenance attestations for every file in checksums.txt, which anyone can
+# check before running a download: gh attestation verify --repo wanjala-dev/agentic-project-standard <file>.
 on:
   push:
     tags: ["v*"]

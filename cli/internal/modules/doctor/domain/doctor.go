@@ -180,10 +180,10 @@ func Run(r Repo, kit Kit) *Report {
 			rep.Lang = "none"
 		}
 	}
-	scaffold := "scaffold.sh --lang " + rep.Lang + " ."
+	scaffold := "aps new . --lang " + rep.Lang
 	kind := rep.Lang
 	if rep.IAC != "" {
-		scaffold, kind = "scaffold.sh --iac "+rep.IAC+" .", "iac/"+rep.IAC
+		scaffold, kind = "aps new . --iac "+rep.IAC, "iac/"+rep.IAC
 	}
 	if rep.Scaffolded {
 		rep.add("stamp", Pass, fmt.Sprintf("scaffolded from the standard v%s (%s, %s)", rep.ProjectVersion, kind, rep.Profile))

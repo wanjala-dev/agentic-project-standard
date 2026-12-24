@@ -14,7 +14,7 @@
 #   evals/run.sh --grade-only <results-dir>      re-grade saved workspaces
 #   evals/run.sh --build-only --out <dir>        only build the two starting repos (no agent runs, no cost)
 #
-# Needs: claude (logged in), uv, jq, git, network. Each run is a real agent session and costs money
+# Needs: aps (on PATH or $APS_BIN), claude (logged in), uv, jq, git, network. Each run is a real agent session and costs money
 # (about $0.10 with Sonnet 5.5 on these tasks); --runs 3 over 3 tasks and 2 arms is 18 sessions.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; root="$(dirname "$here")"; kit="$root/skills/agentic-project-standard"
@@ -34,7 +34,7 @@ work="$out/work"; mkdir -p "$work"
 build_arms() {
   local w="$work/_with" wo="$work/_without"
   rm -rf "$w" "$wo"
-  "$kit/scaffold.sh" --lang python --ci none --agents claude --name invoicing "$w" >/dev/null
+  APS_KIT_DIR="$kit" "${APS_BIN:-aps}" new --lang python --ci none --agents claude --name invoicing "$w" >/dev/null
   cp -R "$here/seed/components/." "$w/components/"
   # Fill AGENTS.md with facts about the seed app (an unfilled template would be unfair to the standard).
   python3 - "$w/AGENTS.md" "$here/seed/AGENTS.fill.md" <<'PY'

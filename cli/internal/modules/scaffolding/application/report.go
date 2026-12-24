@@ -23,7 +23,7 @@ const StampPath = ".agentic-standard.json"
 // older stamp, keeping the rest of it as it is.
 const StampSchema = 3
 
-// Report is what a scaffold did, in scaffold.sh's --json shape.
+// Report is what a scaffold did, in the shape --json prints.
 type Report struct {
 	Plan       *domain.Plan
 	KitVersion string
@@ -61,7 +61,7 @@ func jarr(items []string) string {
 	return "[" + strings.Join(q, ", ") + "]"
 }
 
-// WriteJSON prints the report as one line of JSON, byte for byte the shape scaffold.sh prints.
+// WriteJSON prints the report as one line of JSON. The shape is a contract: agents and scripts parse it.
 func (r *Report) WriteJSON(w io.Writer) error {
 	a := r.Plan.Answers
 	_, err := fmt.Fprintf(w, `{"name": "%s", "version": "%s", "target": "%s", "lang": "%s", "framework": "%s", "iac": "%s", "addons": %s, "profile": "%s", "ci": "%s", "deploy": "%s", "ddd": %t, "agents": %s, "dry_run": %t, "git": "%s", "copied": %s, "skipped": %s, "deleted": %s, "warnings": %s, "next": %s}`+"\n",
@@ -123,7 +123,7 @@ func jsonString(s string) string {
 }
 
 // Stamp returns the version stamp (schema 2). Its first keys are schema 1's, in schema 1's order and
-// format, so a reader of schema 1 (doctor.sh reads the first "key": value line it finds) still works; the
+// format, so a reader of schema 1 (one that takes the first "key": value line it finds) still works; the
 // keys schema 2 adds come after them.
 //
 //	answers:  every remaining choice, so the project can be regenerated exactly (with the top-level ones)
