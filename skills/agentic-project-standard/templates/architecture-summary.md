@@ -9,9 +9,10 @@ This repo follows the [agentic-project-standard](https://github.com/wanjala-dev/
 2. **No cycles between modules.** If two modules need each other, one reacts to the other's events.
 3. **Dependencies point inward, and there are two kinds of adapter:**
    - **Driving adapters** call into the module: HTTP handlers (`api`), commands (`cli`), scheduled and
-     queue entry points and message consumers (`workers`). They depend on the application layer and
-     stay thin: parse the input, call the application, map the result. They never reach the domain's
-     internals, infrastructure, the ORM or a network client.
+     queue entry points and message consumers (`workers`), and in a frontend the components and hooks
+     (`presentation`). They depend on the application layer and stay thin: parse the input, call the
+     application, map the result. They never reach the domain's internals, infrastructure, the ORM or
+     a network client.
    - **Driven adapters** are called by the module: repositories, external clients, the outbox
      (`infrastructure`). They implement the application's ports, and may import those ports, the
      domain and the framework or ORM.

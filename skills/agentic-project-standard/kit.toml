@@ -34,10 +34,10 @@ conflicts_error = "--iac ${iac} is a project type of its own and can't be combin
 sets = { lang = "none", framework = "none", deploy = "none", ddd = "false" }
 
 [option.framework]
-values = ["none", "django", "flask", "encore", "rails"]
+values = ["none", "django", "flask", "encore", "react", "rails"]
 defaults = [{ when = { lang = "ruby" }, value = "rails" }]   # Ruby is supported through Rails
 default = "none"
-error = "unknown --framework '${value}' (none, django, flask, encore, rails)"
+error = "unknown --framework '${value}' (none, django, flask, encore, react, rails)"
 manifest = "stacks/*/frameworks/${value}"
 
 [option.addons]   # no list: every stacks/python/addons/<name>.toml is an add-on
@@ -134,7 +134,7 @@ var = "framework"
 when = { lang = "typescript" }
 text = "Framework"
 default = "none"
-choices = ["none", "encore"]
+choices = ["none", "encore", "react"]
 
 [[prompt]]
 var = "addons"
@@ -351,6 +351,10 @@ text = "Run it: DISABLE_ENCORE_TELEMETRY=1 .tools/bin/encore run   (Encore start
 [[next]]
 when = { lang = "typescript", framework_not = "encore" }
 text = "npm install && scripts/install-tools.sh && scripts/check.sh   (commit package-lock.json)"
+
+[[next]]
+when = { lang = "typescript", framework = "react" }
+text = "Run it: npm run dev   (http://localhost:5173, on in-memory data until public/config.json names an API; /api is proxied to API_PROXY_TARGET, default http://localhost:8080)"
 
 [[next]]
 when = { lang = "go" }

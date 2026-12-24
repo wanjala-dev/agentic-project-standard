@@ -24,4 +24,5 @@ export type ${pascal}Id = Brand<string, '${pascal}Id'>;
 TS
 touch "$dir/infrastructure/.gitkeep"   # adapters that implement this module's ports go here
 if $domain; then mkdir -p "$dir/domain"; touch "$dir/domain/.gitkeep"; fi   # business rules: no framework or IO imports
+if [ -f index.html ]; then mkdir -p "$dir/presentation"; touch "$dir/presentation/.gitkeep"; fi   # a frontend: components and hooks, which call application/ only
 echo "Created $dir. Next: add it to the module list in AGENTS.md, write the first use case, run scripts/check.sh."

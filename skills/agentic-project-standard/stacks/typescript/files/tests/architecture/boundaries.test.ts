@@ -19,12 +19,22 @@ import {
   target,
 } from './scan.js';
 
-const ALLOWED_LAYERS = new Set(['api', 'application', 'domain', 'infrastructure', 'workers', '__tests__']);
+// `presentation` is a frontend's driving adapter: components and hooks (--framework react).
+const ALLOWED_LAYERS = new Set([
+  'api',
+  'application',
+  'domain',
+  'infrastructure',
+  'presentation',
+  'workers',
+  '__tests__',
+]);
+// IO and UI packages: the application layer stays free of both (a use case runs without a server or a screen).
 const IO_PACKAGES =
-  /^(express|fastify|hono|@nestjs|@prisma|prisma|pg|mysql2|redis|ioredis|axios|@aws-sdk|stripe|openai|@anthropic-ai)(\/|$)/;
-// Driving adapters call into the module (HTTP handlers, scheduled and queue entry points). The web framework
-// is their own tool; a database driver or an API client is not.
-const DRIVING_LAYERS = ['api', 'workers'];
+  /^(express|fastify|hono|@nestjs|@prisma|prisma|pg|mysql2|redis|ioredis|axios|@aws-sdk|stripe|openai|@anthropic-ai|react|react-dom)(\/|$)/;
+// Driving adapters call into the module (HTTP handlers, scheduled and queue entry points, and in a frontend
+// the components and hooks). The web or UI framework is their own tool; a database driver or an API client is not.
+const DRIVING_LAYERS = ['api', 'workers', 'presentation'];
 const STORAGE_AND_CLIENT_PACKAGES =
   /^(@prisma|prisma|pg|mysql2|redis|ioredis|axios|@aws-sdk|stripe|openai|@anthropic-ai)(\/|$)/;
 
@@ -75,7 +85,7 @@ describe('dependency rule', () => {
     expect(violations, describeViolations(violations, 'domain is pure')).toEqual([]);
   });
 
-  it('application depends on domain and ports, not infrastructure or IO packages (providers excepted)', () => {
+  it('application depends on domain and ports, not infrastructure, IO or UI packages (providers excepted)', () => {
     const violations = modules().flatMap((m) =>
       filesIn(m, 'application')
         .filter((file) => !file.includes('/providers/'))
@@ -92,7 +102,7 @@ describe('dependency rule', () => {
     expect(violations, describeViolations(violations, 'wire adapters in application/providers/')).toEqual([]);
   });
 
-  it('driving adapters (api, workers) are thin: only their application layer, no storage or network client', () => {
+  it('driving adapters (api, workers, presentation) are thin: only their application layer, no storage or network client', () => {
     const violations = modules().flatMap((m) =>
       DRIVING_LAYERS.flatMap((layer) => filesIn(m, layer)).flatMap((file) =>
         importsIn(file)

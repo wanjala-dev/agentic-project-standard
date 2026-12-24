@@ -7,7 +7,7 @@ module.exports = {
       name: 'domain-is-pure',
       severity: 'error',
       from: { path: '^src/modules/[^/]+/domain/' },
-      to: { path: '^src/modules/[^/]+/(application|infrastructure|api|workers)/' },
+      to: { path: '^src/modules/[^/]+/(application|infrastructure|api|workers|presentation)/' },
     },
     {
       name: 'modules-talk-through-index',

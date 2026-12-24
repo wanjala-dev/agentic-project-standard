@@ -210,6 +210,30 @@ providers → events):
   every prompt or model change.
 - Timeouts, retries with backoff, and budgets on every model call.
 
+## 9. Frontends
+
+A browser app follows the same architecture, with one substitution: **what drives the application is
+a person looking at a screen, so the driving adapter is the user interface.**
+
+| Backend | Frontend |
+|---|---|
+| `api/`, `cli/`, `workers/` (driving adapters) | `presentation/`: components and hooks. Thin: render state, pass what the person did to the application service. No rule, no HTTP call, no storage access |
+| `application/` | The same: use cases and ports, with no UI library. A use case runs in a unit test without a browser |
+| `domain/` | The same: types and rules, in the plain language |
+| `infrastructure/` (driven adapters) | HTTP clients for the module's endpoints, browser storage, in-memory versions: they implement the ports |
+| `application/providers/` + the process entry point | The same, plus a shell (`src/app`, `src/main`) that decides which adapter implements which port and lays out the screens |
+
+Everything in §1 holds: a module (what frontend code often calls a feature) owns its state and exposes a
+small public API (`index.ts`); other modules and the shell import only that; no cycles. Two rules are
+specific to a browser:
+- **The network and storage are IO.** `fetch`, `localStorage` and the like appear only in driven
+  adapters and the shared platform. A component that calls `fetch` is a controller that queries the
+  database.
+- **Configuration is read at run time,** from a file the server writes from its environment, never baked
+  into the build: one build runs in every environment.
+
+`--framework react` ships this, enforced by architecture tests and lint rules.
+
 ## Further reading
 
 - Herberto Graça, *Explicit Architecture*: https://herbertograca.com/2017/11/16/explicit-architecture-01-ddd-hexagonal-onion-clean-cqrs-how-i-put-it-all-together/
