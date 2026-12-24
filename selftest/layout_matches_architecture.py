@@ -1,5 +1,5 @@
-"""architecture.md §3 is the single source of the module layout. Fail when the layout tests or any
-scaffolded starter module drift from it.
+"""architecture.md §3 is the single source of the module layout (and §9 of what a frontend adds to it).
+Fail when the layout tests or any scaffolded starter module drift from it.
 
     python3 selftest/layout_matches_architecture.py <kit-dir> [<scaffolded-project-dir> ...]
 """
@@ -33,6 +33,15 @@ def section3(kit: Path) -> tuple[set[str], dict[str, set[str]]]:
     return top, inside
 
 
+def section9(kit: Path) -> set[str]:
+    """The layer names §9 (Frontends) uses: every `name/` in its text. A frontend's own layers are the
+    ones §3 doesn't list."""
+    text = (kit / "architecture.md").read_text(encoding="utf-8")
+    block = re.search(r"^## 9\..*?(?=^## |\Z)", text, flags=re.S | re.M)
+    assert block, "architecture.md has no §9 (Frontends)"
+    return set(re.findall(r"`([a-z_]+)/`", block.group(0)))
+
+
 def literal_assign(path: Path, name: str) -> object:
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
@@ -52,9 +61,15 @@ def check_tests(kit: Path, top: set[str], inside: dict[str, set[str]]) -> list[s
         if got != names:
             errors.append(f"python INSIDE[{layer}] {sorted(got)} != §3 {sorted(names)}")
     ts = (kit / "stacks/typescript/files/tests/architecture/boundaries.test.ts").read_text(encoding="utf-8")
-    ts_layers = set(re.findall(r"'([a-z_]+)'", re.search(r"ALLOWED_LAYERS = new Set\(\[(.*?)\]", ts).group(1))) - {"__tests__"}
-    if not ts_layers <= top:
-        errors.append(f"typescript ALLOWED_LAYERS has names §3 doesn't: {sorted(ts_layers - top)}")
+    ts_set = re.search(r"ALLOWED_LAYERS = new Set\(\[(.*?)\]", ts, flags=re.S)
+    assert ts_set, "typescript boundaries.test.ts has no ALLOWED_LAYERS"
+    ts_layers = set(re.findall(r"'([a-z_]+)'", ts_set.group(1))) - {"__tests__"}
+    # The TypeScript tests serve backends and frontends (--framework react): §3's layers plus §9's.
+    frontend = section9(kit) - top
+    if not ts_layers <= top | frontend:
+        errors.append(f"typescript ALLOWED_LAYERS has names §3 and §9 don't: {sorted(ts_layers - top - frontend)}")
+    if not frontend <= ts_layers:
+        errors.append(f"architecture.md §9 names frontend layers the typescript tests don't allow: {sorted(frontend - ts_layers)}")
     go = (kit / "stacks/go/files/internal/architecture/architecture_test.go").read_text(encoding="utf-8")
     go_layers = set(re.findall(r'"([a-z_]+)": true', re.search(r"allowedLayers = map\[string\]bool\{(.*?)\}", go).group(1)))
     if not go_layers <= top:
