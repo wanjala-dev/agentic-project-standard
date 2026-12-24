@@ -334,7 +334,7 @@ text = "uv lock && scripts/requirements.sh && scripts/install-tools.sh && script
 
 [[next]]
 when = { lang = "python", framework = "django" }
-text = "Run it: docker compose up -d --wait && uv run python manage.py migrate && uv run python -m config.main   (worker: uv run python -m config.main worker)"
+text = "Run it: docker compose up -d --wait && uv run python manage.py migrate && uv run python -m config.main   (worker: uv run python -m config.main worker; Flower, the Celery monitoring UI, at http://localhost:5555: uv run python -m config.main flower)"
 
 [[next]]
 when = { lang = "python", framework = "flask" }

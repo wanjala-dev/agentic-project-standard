@@ -40,8 +40,14 @@ edges; business rules live in the module's domain/application layers (`architect
 - **Health checks answer before any other middleware** (`config/health.py`): probes arrive with the pod
   IP as Host and over plain HTTP, which ALLOWED_HOSTS and SECURE_SSL_REDIRECT would otherwise reject.
   `/readyz` checks the database; `/healthz` checks nothing.
-- **One image, four commands:** `python -m config.main [serve|migrate|worker|beat]`. gunicorn serves;
-  migrations run as their own step; beat runs as exactly one replica.
+- **One image, five commands:** `python -m config.main [serve|migrate|worker|beat|flower]`. gunicorn
+  serves; migrations run as their own step; beat runs as exactly one replica.
+- **Flower** (the Celery monitoring UI) ships with the app: `python -m config.main flower`, on
+  `FLOWER_PORT` (5555). It shows task arguments and results, so it never starts open to a network: with
+  `FLOWER_BASIC_AUTH=user:password` it listens on `HOST`; without credentials it starts only under local
+  settings, on 127.0.0.1. It is read-only (no revoke, no worker shutdown) unless `FLOWER_READ_ONLY=false`.
+  `/healthcheck` and `/metrics` answer without credentials: keep the port off the internet (a
+  NetworkPolicy, or an authenticating proxy in front).
 - **Celery task modules** live in the module's `workers/` (architecture.md §3) and are listed in `config/celery.py:TASK_MODULES` (autodiscovery
   only finds Django apps). Worker concurrency comes from `CELERY_CONCURRENCY`, never the node's CPU count.
 - **Dependencies:** edit with `uv add`; `uv.lock` is the source of truth. `requirements/*.txt` are

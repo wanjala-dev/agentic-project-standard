@@ -522,6 +522,9 @@ section_django() {
     && ok "settings per environment (base, local, dev, test, prod), compose.yml and .env.example; no stdlib server" || bad "django layout"
   [ -f deploy/k8s/components/celery/celery.yaml ] && [ -f deploy/k8s/components/valkey-local/valkey.yaml ] && grep -q 'components/celery' deploy/k8s/overlays/prod/kustomization.yaml \
     && ok "--deploy k8s adds Celery worker + beat (all environments) and a local Valkey" || bad "django k8s components"
+  grep -q '"flower>=' pyproject.toml && [ -f deploy/k8s/components/flower-local/flower.yaml ] && grep -q 'components/flower-local' deploy/k8s/overlays/local/kustomization.yaml \
+    && ! grep -q 'flower' deploy/k8s/overlays/prod/kustomization.yaml \
+    && ok "Flower ships with Django: a dependency, and a component of the local overlay only (never prod by default)" || bad "flower files"
   gitinit
   start_services "$pre"
   quiet uv lock && quiet scripts/requirements.sh && ok "uv lock, and requirements/ generated from it" || { bad "uv lock / requirements"; show_log; }
@@ -557,6 +560,22 @@ section_django() {
   docker stop -t 30 "$w" >/dev/null; code=$(docker inspect -f '{{.State.ExitCode}}' "$w")
   docker logs "$w" 2>&1 | grep -q 'SecurityWarning' && bad "Celery warns about the image's user" || ok "no Celery security warnings (named non-root user)"
   [ "$code" = 0 ] && ok "the worker shuts down warm on SIGTERM and exits 0" || bad "worker exit code $code"
+  # Flower shows task arguments and can control workers: under production settings it starts only with
+  # credentials, serves its UI behind them, and is read-only.
+  docker run --rm --read-only --tmpfs /tmp --cap-drop ALL "${env_args[@]}" demo:dev flower > "$tmp/flower.log" 2>&1; code=$?
+  [ "$code" = 2 ] && grep -q 'FLOWER_BASIC_AUTH' "$tmp/flower.log" && ok "flower refuses to start without credentials under production settings (exit 2)" \
+    || { bad "flower without credentials: exit $code"; tail -5 "$tmp/flower.log"; }
+  local fl="$pre-flower" fport=$((20000 + RANDOM % 20000)) fcodes="" fmem
+  http() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+  docker run -d --name "$fl" --read-only --tmpfs /tmp --cap-drop ALL --memory 384m -p "127.0.0.1:$fport:5555" -e FLOWER_BASIC_AUTH=ops:selftest-only -e FLOWER_MAX_TASKS=10000 "${env_args[@]}" demo:dev flower >/dev/null \
+    && cleanups=("docker rm -f $fl" ${cleanups[@]+"${cleanups[@]}"})
+  for _ in $(seq 1 60); do [ "$(http "localhost:$fport/healthcheck")" = 200 ] && break; sleep 0.5; done
+  fcodes="$(http "localhost:$fport/healthcheck") $(http "localhost:$fport/") $(http -u ops:wrong "localhost:$fport/") $(http -u ops:selftest-only "localhost:$fport/")"
+  fcodes="$fcodes $(http -u ops:selftest-only "localhost:$fport/api/workers") $(http -u ops:selftest-only -X POST "localhost:$fport/api/worker/shutdown/none")"
+  fmem=$(docker stats --no-stream --format '{{.MemUsage}}' "$fl" 2>/dev/null)
+  [ "$fcodes" = "200 401 401 200 200 403" ] && ok "flower in the image: health check open, UI and API behind the credentials, control refused (read-only); ${fmem:-?} of the pod's 384 MiB limit" \
+    || { bad "flower in the image: got '$fcodes' (health, no auth, wrong password, auth, API, shutdown)"; docker logs "$fl" 2>&1 | tail -8; }
+  docker rm -f "$fl" >/dev/null
 
   [ -f infrastructure/persistence/identity/models.py ] && [ -f components/identity/infrastructure/repositories/users.py ] && [ -f components/identity/domain/model/user.py ] && [ ! -e components/identity/infrastructure/persistence ] \
     && ok "ORM models live in infrastructure/persistence/<module>/; the module's repository maps them to domain entities" || bad "django model layout"
@@ -922,9 +941,11 @@ section_deploy() {
     local dj="$tmp/k8s-dj" D="kubectl --context k3d-$cluster -n demo-dj"
     scaffold --framework django --deploy k8s --ci none --name demo-dj "$dj"; cd "$dj" || return
     cp -R "$p/.tools" .tools; gitinit; quiet uv lock || { bad "uv lock (django)"; show_log; }; commit_all
-    if quiet scripts/k8s.sh deploy; then ok "django deploy: postgres + valkey -> migrate Job -> web, worker, beat"; else bad "django k8s deploy"; show_log; fi
+    if quiet scripts/k8s.sh deploy; then ok "django deploy: postgres + valkey -> migrate Job -> web, worker, beat, flower"; else bad "django k8s deploy"; show_log; fi
     $D logs job/demo-dj-migrate 2>/dev/null | grep -q 'identity.0001_initial' && ok "the migrate Job applied the Django migrations to Postgres" || bad "django migrate job"
     [ "$($D get deploy demo-dj-worker demo-dj-beat -o jsonpath='{.items[*].status.readyReplicas}')" = "1 1" ] && ok "worker and beat are running (beat: one replica)" || bad "worker/beat not ready"
+    [ "$($D get deploy demo-dj-flower -o jsonpath='{.status.readyReplicas}')" = 1 ] && ok "flower is running in the local cluster, with the local overlay's credentials" \
+      || { bad "flower not ready"; $D logs deploy/demo-dj-flower 2>&1 | tail -8; }
     $D port-forward svc/demo-dj 18088:80 >/dev/null 2>&1 & local pf2=$!
     local rz=""; for _ in $(seq 1 30); do rz=$(curl -s -o /dev/null -w '%{http_code}' localhost:18088/readyz 2>/dev/null); [ "$rz" = 200 ] && break; sleep 0.5; done; kill "$pf2" 2>/dev/null; wait "$pf2" 2>/dev/null
     [ "$rz" = 200 ] && ok "django /readyz is 200 in the cluster (database reachable through the NetworkPolicy)" || bad "django readyz in cluster: $rz"

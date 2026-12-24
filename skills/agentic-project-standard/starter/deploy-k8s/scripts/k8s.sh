@@ -6,6 +6,7 @@
 #   scripts/k8s.sh deploy          build the image, import it into the cluster, apply the local overlay in
 #                                  phases (dependencies and policies -> migrate Job -> app), wait for each
 #   scripts/k8s.sh forward [port]  port-forward the web Service to localhost (default 8080)
+#   scripts/k8s.sh flower [port]   port-forward Flower, the Celery monitoring UI (Django; default 5555)
 #   scripts/k8s.sh status          pods, jobs and recent events in the app's namespace
 #   scripts/k8s.sh render [env]    print the rendered overlay (default local)
 #   scripts/k8s.sh down            delete the cluster and its data
@@ -81,7 +82,7 @@ deploy() {
   grep -q "image: $APP:$tag" <<<"$rendered" || { echo "k8s: image tag substitution failed" >&2; exit 1; }
   apply() { printf '%s\n' "$rendered" | kubectl --context "$CTX" apply -f - "$@"; }
 
-  local app_tier='web,worker,beat' r
+  local app_tier='web,worker,beat,flower' r
   echo "==> 1/3 namespace, config, policies, dependencies"
   apply -l "app.kubernetes.io/component notin ($app_tier,migrate)"
   for r in $(kc get deployment,statefulset -o name -l "app.kubernetes.io/component notin ($app_tier)"); do
@@ -93,7 +94,7 @@ deploy() {
   apply -l 'app.kubernetes.io/component=migrate'
   wait_job "$APP-migrate" 300
 
-  echo "==> 3/3 app (web, and worker + beat when present)"
+  echo "==> 3/3 app (web, and worker + beat + flower when present)"
   apply -l "app.kubernetes.io/component in ($app_tier)"
   for r in $(kc get deployment -o name -l "app.kubernetes.io/component in ($app_tier)"); do
     kc rollout status "$r" --timeout=300s
@@ -105,8 +106,13 @@ case "${1:-}" in
   up) up ;;
   deploy) deploy ;;
   forward) need kubectl; echo "http://localhost:${2:-8080}/healthz"; kc port-forward "svc/$APP" "${2:-8080}:80" ;;
+  flower)
+    need kubectl
+    kc get service "$APP-flower" >/dev/null 2>&1 || { echo "k8s: no Flower in this cluster (it comes with --framework django; deploy first)" >&2; exit 1; }
+    echo "http://localhost:${2:-5555}/   (user: local, password: local-only; deploy/k8s/components/flower-local)"
+    kc port-forward "svc/$APP-flower" "${2:-5555}:5555" ;;
   status) need kubectl; kc get pods,jobs,svc -o wide; kc get events --sort-by=.lastTimestamp | tail -15 ;;
   render) need kubectl; kubectl kustomize "deploy/k8s/overlays/${2:-local}" ;;
   down) need k3d; k3d cluster delete "$CLUSTER" ;;
-  *) sed -n '2,15p' "$0"; exit 2 ;;
+  *) sed -n '2,16p' "$0"; exit 2 ;;
 esac
