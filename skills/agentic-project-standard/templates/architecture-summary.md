@@ -7,8 +7,17 @@ This repo follows the [agentic-project-standard](https://github.com/wanjala-dev/
 1. **Modules own their data and expose a small public API.** Other modules import only that API
    (__PUBLIC_API__), never a module's internals.
 2. **No cycles between modules.** If two modules need each other, one reacts to the other's events.
-3. **Dependencies point inward:** domain ← application ← adapters (api, infrastructure). The domain
-   imports no framework, ORM or IO library. Wiring lives in `application/providers`.
+3. **Dependencies point inward, and there are two kinds of adapter:**
+   - **Driving adapters** call into the module: HTTP handlers (`api`), commands (`cli`), scheduled and
+     queue entry points and message consumers (`workers`). They depend on the application layer and
+     stay thin: parse the input, call the application, map the result. They never reach the domain's
+     internals, infrastructure, the ORM or a network client.
+   - **Driven adapters** are called by the module: repositories, external clients, the outbox
+     (`infrastructure`). They implement the application's ports, and may import those ports, the
+     domain and the framework or ORM.
+
+   The domain imports no framework, ORM or IO library. The application imports the domain and its
+   own ports, never an adapter. Wiring lives in `application/providers`.
 4. **The shared kernel is innermost:** it imports no module.
 5. **Typed edges:** untrusted input is parsed once at the boundary into a typed command or query.
 

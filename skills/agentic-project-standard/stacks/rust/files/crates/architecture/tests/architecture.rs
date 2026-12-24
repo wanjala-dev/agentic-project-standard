@@ -6,7 +6,10 @@
 
 use std::fs;
 
-use architecture::{IO_CRATES, layer_of, module_crates, references, rust_files, workspace_root};
+use architecture::{
+    IO_CRATES, STORAGE_AND_CLIENT_CRATES, file_references, layer_of, module_crates, rust_files,
+    workspace_root,
+};
 
 fn report(rule: &str, violations: &[String]) {
     assert!(
@@ -75,7 +78,7 @@ fn domain_is_pure() {
             .into_iter()
             .chain([src.join("domain.rs")])
         {
-            for r in references(&read(&f)) {
+            for r in file_references(&src, &f) {
                 let first = r.path.split("::").next().unwrap_or_default();
                 let bad_layer = [
                     "crate::application",
@@ -104,7 +107,7 @@ fn application_does_not_use_adapters() {
             if f.components().any(|c| c.as_os_str() == "providers") {
                 continue;
             }
-            for r in references(&read(&f)) {
+            for r in file_references(&src, &f) {
                 if r.path.starts_with("crate::infrastructure") || r.path.starts_with("crate::api") {
                     v.push(format!("{}:{} uses {}", f.display(), r.line, r.path));
                 }
@@ -113,6 +116,36 @@ fn application_does_not_use_adapters() {
     }
     report(
         "application depends on ports; wire adapters in application/providers",
+        &v,
+    );
+}
+
+#[test]
+fn driving_adapters_are_thin() {
+    // `api` and `workers` call into the module: parse the input, call the application, map the result.
+    // They reach neither the domain nor infrastructure, and use no storage or network client.
+    let root = workspace_root();
+    let mut v = Vec::new();
+    for m in module_crates(&root) {
+        let src = root.join("crates").join(&m).join("src");
+        for layer in ["api", "workers"] {
+            for f in rust_files(&src.join(layer))
+                .into_iter()
+                .chain([src.join(format!("{layer}.rs"))])
+            {
+                for r in file_references(&src, &f) {
+                    let first = r.path.split("::").next().unwrap_or_default();
+                    let inner =
+                        r.path.starts_with("crate::infrastructure") || r.path.starts_with("crate::domain");
+                    if inner || STORAGE_AND_CLIENT_CRATES.contains(&first) {
+                        v.push(format!("{}:{} uses {}", f.display(), r.line, r.path));
+                    }
+                }
+            }
+        }
+    }
+    report(
+        "driving adapters (api, workers) use only crate::application: no domain, infrastructure, storage or client crate",
         &v,
     );
 }

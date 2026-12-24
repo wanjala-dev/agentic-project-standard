@@ -11,6 +11,17 @@ import (
 
 var allowedLayers = map[string]bool{"domain": true, "application": true, "infrastructure": true, "api": true, "workers": true}
 
+// Driving adapters call into the module: HTTP handlers, scheduled and queue entry points.
+var drivingLayers = []string{"api", "workers"}
+
+// Storage and network clients. A driving adapter must not import them: reading rows and calling other
+// systems belongs behind a port, in infrastructure.
+var storageAndClients = []string{
+	"database/sql", "net/smtp",
+	"github.com/jackc/pgx", "github.com/lib/pq", "github.com/go-sql-driver/", "gorm.io/", "go.mongodb.org/",
+	"github.com/redis/", "github.com/aws/aws-sdk-go", "github.com/aws/aws-sdk-go-v2", "github.com/stripe/stripe-go",
+}
+
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", ".."))
@@ -135,6 +146,40 @@ func TestApplicationDoesNotImportAdapters(t *testing.T) {
 		}
 	}
 	report(t, "application depends on ports; wire adapters in application/providers", v)
+}
+
+// thinViolation says why a driving adapter of module m may not import path, or "" if it may.
+func thinViolation(goModule, m, path string) string {
+	for _, banned := range storageAndClients {
+		if path == banned || strings.HasPrefix(path, strings.TrimSuffix(banned, "/")+"/") {
+			return "a storage or network client: put it behind a port, implemented in infrastructure"
+		}
+	}
+	target := Target(goModule, path)
+	if len(target) < 2 || target[0] != m || target[1] == "application" {
+		return ""
+	}
+	for _, layer := range drivingLayers {
+		if target[1] == layer {
+			return ""
+		}
+	}
+	return "its own " + target[1] + ": call the application layer instead"
+}
+
+func TestDrivingAdaptersAreThin(t *testing.T) {
+	c := load(t)
+	var v []string
+	for _, m := range c.modules {
+		for _, layer := range drivingLayers {
+			for _, imp := range importsUnder(t, filepath.Join(c.root, "internal", "modules", m, layer)) {
+				if why := thinViolation(c.goModule, m, imp.Path); why != "" {
+					v = append(v, fmt.Sprintf("%s:%d imports %s (%s)", c.rel(imp.File), imp.Line, imp.Path, why))
+				}
+			}
+		}
+	}
+	report(t, "driving adapters (api, workers) parse the input, call application and map the result", v)
 }
 
 func crossModuleEdges(t *testing.T, c ctx) (map[string]map[string]bool, []string) {

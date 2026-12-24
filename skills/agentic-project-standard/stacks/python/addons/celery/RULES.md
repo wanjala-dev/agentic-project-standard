@@ -10,7 +10,8 @@ Install: `uv add celery redis` (or your broker's client). The canonical config i
 `app.config_from_object(...)`. Architecture tests enforce the rules marked ✓.
 
 Tasks are **driving adapters**: a task parses its arguments, calls a use case, and returns.
-Business logic never lives in the task body.
+Business logic never lives in the task body, and a task module imports only its module's
+`application` API, never the ORM or a network client (✓ `test_driving_adapters_are_thin.py`).
 
 ## The four that bite hardest
 1. **Pass IDs, never objects.** Task arguments are primitives (str/int/UUID strings). Re-fetch state

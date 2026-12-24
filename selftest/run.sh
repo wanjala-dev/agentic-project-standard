@@ -37,11 +37,14 @@ commit_all() { git add -A >/dev/null && git commit -qm "${1:-init}" --no-verify;
 # A fake but realistically shaped AWS key pair, assembled at runtime so no scanner flags this file.
 fake_secret() { printf 'aws_access_key_id = AKIA%s\naws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCY%s\n' "Z7QK2M4N9P1X8R5T" "ZQ8mN2pL4v"; }
 
-# plant <description> <file> <content> <check command...>: write file, expect the check to FAIL, remove file
+# plant <description> <file> <content> <check command...>: write file, expect the check to FAIL (with $expect
+# in its output, when set), remove file
 plant() {
   local desc="$1" file="$2" content="$3"; shift 3
   mkdir -p "$(dirname "$file")"; printf '%s\n' "$content" > "$file"
-  if quiet "$@"; then bad "$desc (not caught)"; else ok "$desc"; fi
+  if quiet "$@"; then bad "$desc (not caught)"
+  elif [ -n "${expect:-}" ] && ! grep -qF -- "$expect" "$tmp/last.log"; then bad "$desc (failed without \"$expect\")"; show_log
+  else ok "$desc"; fi
   rm -f "$file"
 }
 # image_contract <image>: the runtime contract (docs/runbooks/runtime.md), checked against a built image
@@ -447,17 +450,32 @@ section_python() {
   quiet scripts/new-module.sh orders --domain && quiet scripts/check.sh && ok "new-module creates a module that passes the whole gate" || { bad "new-module + gate"; show_log; }
   quiet uv run pytest components/orders -q -p no:cacheprovider && ok "one module's tests run on their own" || { bad "running one module's tests alone"; show_log; }
   local C=components A="uv run pytest tests/architecture -q -p no:cacheprovider"
-  mkdir -p $C/billing/{domain/model,application/use_cases,application/providers,infrastructure} $C/identity/{application,domain} $C/shipping/application
+  mkdir -p $C/billing/{domain/model,application/use_cases,application/providers,infrastructure,api} $C/identity/{application,domain} $C/shipping/application
   touch $C/{billing,identity,shipping}/__init__.py
   printf 'from components.identity.application.service import S\n' > $C/billing/application/use_cases/public_ok.py
   printf 'from components.billing.infrastructure import repo\n' > $C/billing/application/providers/wire_ok.py
-  quiet $A && ok "legit modules (public API, provider wiring, no domain/) pass" || { bad "legit modules flagged"; show_log; }
+  printf 'from components.billing.application import service\nfrom components.billing.application.commands import Pay\n' > $C/billing/api/views_ok.py
+  quiet $A && ok "legit modules (public API, provider wiring, a controller on the application API, no domain/) pass" || { bad "legit modules flagged"; show_log; }
   plant "domain imports a framework"           $C/billing/domain/model/x.py 'import requests' $A
   plant "domain relative-imports application"  $C/billing/domain/model/x.py 'from ...application import service' $A
   plant "application imports infrastructure"   $C/billing/application/use_cases/x.py 'from components.billing.infrastructure import repo' $A
   plant "private import of another module"     $C/shipping/application/use_cases/x.py 'from components.identity.domain.user import User' $A
   plant "module import cycle"                  $C/identity/application/use_cases/x.py 'from components.billing.application import service' $A
   plant "shared kernel imports a module"       $C/shared_kernel/x.py 'import components.billing' $A
+  # The same dependencies, spelled so that a scanner which records only the package would miss them.
+  local infra="imports components.billing.infrastructure" idom="imports components.identity.domain"
+  expect="$infra" plant "application imports infrastructure by name (from package import layer)" $C/billing/application/use_cases/x.py 'from components.billing import infrastructure' $A
+  expect="$infra" plant "application imports infrastructure by name, relatively"  $C/billing/application/use_cases/x.py 'from ... import infrastructure' $A
+  expect="$infra" plant "application imports infrastructure dynamically"          $C/billing/application/use_cases/x.py $'import importlib\n\nrepo = importlib.import_module("components.billing.infrastructure")' $A
+  expect="$idom" plant "private import of another module by name"                 $C/shipping/application/use_cases/x.py 'from components.identity import domain' $A
+  expect="$idom" plant "another module's internals reached through its package"   $C/shipping/application/use_cases/x.py $'import components.identity\n\nUSER = components.identity.domain.User' $A
+  # Driving adapters stay thin (test_driving_adapters_are_thin).
+  expect="its own infrastructure" plant "controller imports its module's infrastructure" $C/billing/api/x.py 'from components.billing.infrastructure import repo' $A
+  expect="its own infrastructure" plant "controller imports infrastructure by name"      $C/billing/api/x.py 'from components.billing import infrastructure' $A
+  expect="its own domain" plant "controller imports its module's domain"                 $C/billing/api/x.py 'from components.billing.domain.model import invoice' $A
+  expect="its own application.use_cases" plant "controller calls a use case directly"    $C/billing/api/x.py 'from components.billing.application.use_cases import pay' $A
+  expect="a storage or network client" plant "controller imports the ORM"                $C/billing/api/x.py 'from django.db import transaction' $A
+  expect="a storage or network client" plant "worker calls an HTTP client"               $C/billing/workers/x.py 'import httpx' $A
   plant "unit test uses the DB"                $C/billing/tests/unit/test_x.py 'pytestmark = __import__("pytest").mark.django_db' $A
   plant "celery task without explicit name"    $C/billing/workers/tasks.py $'from celery import shared_task\n@shared_task\ndef charge(): ...' $A
   plant "celery task name not routed"          $C/billing/workers/tasks.py $'from celery import shared_task\n@shared_task(name="billing.charge_invoice")\ndef charge(): ...' $A
@@ -686,6 +704,8 @@ section_ruby() {
 
   plant "domain names Active Record"            app/modules/notes/domain/model/bad.rb $'module Notes\n  module Domain\n    module Model\n      class Bad < ActiveRecord::Base\n      end\n    end\n  end\nend' scripts/check.sh arch
   plant "application names its own infrastructure" app/modules/notes/application/use_cases/leak.rb $'module Notes\n  module Application\n    module UseCases\n      class Leak\n        def x = Infrastructure::Repositories::NoteRecord\n      end\n    end\n  end\nend' scripts/check.sh arch
+  expect="its own infrastructure" plant "a controller names its module's infrastructure (driving adapters stay thin)" app/modules/notes/api/leak.rb $'module Notes\n  module Api\n    class Leak\n      def x = Infrastructure::Repositories::NoteRecord\n    end\n  end\nend' scripts/check.sh arch
+  expect="a storage or network client" plant "a controller names Active Record" app/modules/notes/api/leak.rb $'module Notes\n  module Api\n    class Leak\n      def x = ActiveRecord::Base.connection\n    end\n  end\nend' scripts/check.sh arch
   plant "a layer name §3 doesn't list"          app/modules/notes/helpers/x.rb $'module Notes\n  module Helpers\n    X = 1\n  end\nend' scripts/check.sh arch
   rmdir app/modules/notes/helpers app/modules/notes/application/use_cases 2>/dev/null
   plant "a file that doesn't define the constant its path names" app/modules/notes/application/misnamed.rb $'module Notes\n  module Application\n    class Other\n    end\n  end\nend' scripts/check.sh autoload
@@ -726,6 +746,9 @@ section_typescript() {
   plant "private import of another module"     $M/billing/application/x.ts "import * as u from '../../identity/domain/user.js';" $A
   plant "module import cycle"                  $M/identity/application/x.ts "import * as b from '../../billing/index.js';" $A
   plant "shared kernel imports a module"       $M/shared_kernel/x.ts "import * as b from '../billing/index.js';" $A
+  expect="api/x.ts:1 imports ../infrastructure/repo.js" plant "api imports its module's infrastructure (driving adapters stay thin)" $M/billing/api/x.ts "import * as r from '../infrastructure/repo.js';" $A
+  expect="api/x.ts:1 imports ../domain/note.js" plant "api imports its module's domain"  $M/billing/api/x.ts "import type { Note } from '../domain/note.js';" $A
+  expect="workers/x.ts:1 imports pg" plant "a worker imports a database driver"          $M/billing/workers/x.ts "import pg from 'pg';" $A
   plant "unknown module folder"                $M/billing/utils/x.ts "export {};" $A
   rm -rf $M/billing $M/identity
   plant "type error (strict tsc)"              $M/shared_kernel/x.ts "export const n: number = 'one';" scripts/check.sh types
@@ -763,6 +786,9 @@ section_go() {
   plant "private import of another module"     $M/billing/application/x.go "$(printf 'package application\nimport _ "%s/modules/identity/domain"' "$P")" $A
   plant "module import cycle"                  $M/identity/application/x.go "$(printf 'package application\nimport _ "%s/modules/billing"' "$P")" $A
   plant "shared kernel imports a module"       internal/sharedkernel/x.go "$(printf 'package sharedkernel\nimport _ "%s/modules/billing"' "$P")" $A
+  expect="its own infrastructure" plant "api imports its module's infrastructure (driving adapters stay thin)" $M/billing/api/x.go "$(printf 'package api\nimport _ "%s/modules/billing/infrastructure"' "$P")" $A
+  expect="its own domain" plant "api imports its module's domain"            $M/billing/api/x.go "$(printf 'package api\nimport _ "%s/modules/billing/domain"' "$P")" $A
+  expect="a storage or network client" plant "a worker imports database/sql" $M/billing/workers/x.go $'package workers\nimport _ "database/sql"' $A
   plant "unknown module folder"                $M/billing/utils/x.go 'package utils' $A
   rm -rf $M/billing $M/identity
   mkdir -p $M/pricing/application
@@ -796,6 +822,13 @@ section_rust() {
   plant "domain uses an IO crate"              crates/billing/src/domain/x.rs 'use sqlx::PgPool;' $A
   plant "domain uses application"              crates/billing/src/domain/x.rs 'use crate::application::service;' $A
   plant "application uses infrastructure"      crates/billing/src/application/x.rs 'use crate::infrastructure::db;' $A
+  # The same dependency, written so that a scanner reading token by token would miss it.
+  expect="uses crate::infrastructure::db" plant "application uses infrastructure in a grouped use" crates/billing/src/application/x.rs 'use crate::{domain::Note, infrastructure::db};' $A
+  expect="uses crate::infrastructure::db" plant "application uses infrastructure through super::" crates/billing/src/application/x.rs 'use super::super::infrastructure::db;' $A
+  expect="uses sqlx" plant "domain uses an IO crate under another name"       crates/billing/src/domain/x.rs 'use sqlx as store;' $A
+  expect="uses crate::infrastructure::db" plant "api uses infrastructure (driving adapters stay thin)" crates/billing/src/api/x.rs 'use crate::infrastructure::db;' $A
+  expect="uses crate::domain::Note" plant "api uses the domain"                crates/billing/src/api/x.rs 'use crate::domain::Note;' $A
+  expect="uses sqlx::PgPool" plant "a worker uses a storage crate"             crates/billing/src/workers.rs 'use sqlx::PgPool;' $A
   plant "unknown layer"                        crates/billing/src/utils.rs '//! utils' $A
   cp crates/billing/src/lib.rs "$tmp/lib.rs.bak"; printf 'pub mod application;\npub mod domain;\n' > crates/billing/src/lib.rs
   if quiet $A; then bad "public internals (not caught)"; else ok "public internals"; fi
