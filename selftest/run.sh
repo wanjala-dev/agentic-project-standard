@@ -47,6 +47,15 @@ build_aps() {
 aps() { APS_KIT_DIR="$here" "$aps_bin" "$@"; }
 scaffold() { aps new "$@" >"$tmp/scaffold.log" 2>&1 || { bad "scaffold $*"; cat "$tmp/scaffold.log"; return 1; }; }
 gitinit() { git config user.email selftest@example.invalid; git config user.name selftest; }
+# free_port: a host port for a throwaway container. Below the ephemeral range (Linux 32768+, macOS 49152+),
+# so the system can't have just handed it to a connection, and not one something already listens on.
+free_port() {
+  local port
+  while :; do
+    port=$((20000 + RANDOM % 12000))
+    (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null || { echo "$port"; return; }
+  done
+}
 commit_all() { git add -A >/dev/null && git commit -qm "${1:-init}" --no-verify; }
 # A fake but realistically shaped AWS key pair, assembled at runtime so no scanner flags this file.
 fake_secret() { printf 'aws_access_key_id = AKIA%s\naws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCY%s\n' "Z7QK2M4N9P1X8R5T" "ZQ8mN2pL4v"; }
@@ -66,7 +75,7 @@ plant() {
 image_contract() { # image_contract <image> [extra docker run args, e.g. --network and -e for a framework's settings]
   local img="$1" name="selftest-contract-$$" port code took h r n; shift
   if ! command -v docker >/dev/null 2>&1 || ! docker image inspect "$img" >/dev/null 2>&1; then skip "runtime contract (no docker, or the gate didn't build $img)"; return; fi
-  port=$((20000 + RANDOM % 20000))
+  port=$(free_port)
   docker run -d --name "$name" --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
     -p "127.0.0.1:$port:8080" "$@" "$img" >/dev/null || { bad "container starts"; return; }
   for _ in $(seq 1 50); do curl -fsS "localhost:$port/healthz" >/dev/null 2>&1 && break; sleep 0.2; done
@@ -95,7 +104,7 @@ api_docs() {
 }
 # image_api_docs <image> [docker run args]: start the image as the cluster runs it, then api_docs.
 image_api_docs() {
-  local img="$1" name="selftest-docs-$$" port=$((20000 + RANDOM % 20000)); shift
+  local img="$1" name="selftest-docs-$$" port=$(free_port); shift
   docker image inspect "$img" >/dev/null 2>&1 || { skip "swagger UI in the image (the gate didn't build $img)"; return; }
   docker run -d --name "$name" --read-only --tmpfs /tmp --cap-drop ALL -p "127.0.0.1:$port:8080" "$@" "$img" >/dev/null \
     && cleanups=("docker rm -f $name" ${cleanups[@]+"${cleanups[@]}"})
@@ -557,7 +566,7 @@ section_django() {
     && ok "migrate enables pgvector and creates the knowledge tables and LangGraph's checkpoint tables" || { bad "ai migrations in the image"; tail -5 "$tmp/migrate.log"; }
   image_contract demo:dev "${env_args[@]}"
   # Swagger UI in the production image: the page, and its JavaScript served by WhiteNoise (no CDN).
-  local dc="$pre-docs" dport=$((20000 + RANDOM % 20000)) docs asset
+  local dc="$pre-docs" dport=$(free_port) docs asset
   docker run -d --name "$dc" --read-only --tmpfs /tmp --cap-drop ALL -p "127.0.0.1:$dport:8080" "${env_args[@]}" demo:dev >/dev/null \
     && cleanups=("docker rm -f $dc" ${cleanups[@]+"${cleanups[@]}"})
   for _ in $(seq 1 50); do curl -fsS "localhost:$dport/healthz" >/dev/null 2>&1 && break; sleep 0.2; done
@@ -580,7 +589,7 @@ section_django() {
   docker run --rm --read-only --tmpfs /tmp --cap-drop ALL "${env_args[@]}" demo:dev flower > "$tmp/flower.log" 2>&1; code=$?
   [ "$code" = 2 ] && grep -q 'FLOWER_BASIC_AUTH' "$tmp/flower.log" && ok "flower refuses to start without credentials under production settings (exit 2)" \
     || { bad "flower without credentials: exit $code"; tail -5 "$tmp/flower.log"; }
-  local fl="$pre-flower" fport=$((20000 + RANDOM % 20000)) fcodes="" fmem
+  local fl="$pre-flower" fport=$(free_port) fcodes="" fmem
   http() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
   docker run -d --name "$fl" --read-only --tmpfs /tmp --cap-drop ALL --memory 384m -p "127.0.0.1:$fport:5555" -e FLOWER_BASIC_AUTH=ops:selftest-only -e FLOWER_MAX_TASKS=10000 "${env_args[@]}" demo:dev flower >/dev/null \
     && cleanups=("docker rm -f $fl" ${cleanups[@]+"${cleanups[@]}"})
@@ -667,7 +676,7 @@ section_encore() {
     -database "postgres://app:local-only@$pre-pg:5432/app?sslmode=disable" up 2>&1 | grep -q 'create_notes' \
     && ok "the migrations image applies the service's migrations (golang-migrate)" || bad "migrations image"
   jq --arg h "$pre-pg:5432" '.sql_servers[0].host = $h' deploy/k8s/overlays/local/encore-infra.json > "$tmp/infra.json"
-  local c="$pre-app" port=$((20000 + RANDOM % 20000)) code took
+  local c="$pre-app" port=$(free_port) code took
   docker run -d --name "$c" --network "$svc_net" --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -p "127.0.0.1:$port:8080" \
     -v "$tmp/infra.json:/etc/encore/infra.json:ro" -e ENCORE_INFRA_CONFIG_PATH=/etc/encore/infra.json -e DATABASE_PASSWORD=local-only \
     -e ENCORE_SERVICE_AUTH_KEY="selftest-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" demo:dev >/dev/null && cleanups=("docker rm -f $c" ${cleanups[@]+"${cleanups[@]}"})
@@ -734,7 +743,7 @@ section_react() {
   # The image: the runtime contract, then what a frontend adds to it.
   image_contract demo:dev
   if docker image inspect demo:dev >/dev/null 2>&1; then
-    local c="selftest-react-$$" port=$((20000 + RANDOM % 20000)) u asset got
+    local c="selftest-react-$$" port=$(free_port) u asset got
     u="localhost:$port"
     http() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
     header() { curl -sI "${@:2}" | tr -d '\r' | grep -i "^$1:" | cut -d' ' -f2-; }
