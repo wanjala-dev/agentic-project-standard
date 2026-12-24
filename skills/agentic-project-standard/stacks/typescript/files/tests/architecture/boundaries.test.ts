@@ -22,6 +22,11 @@ import {
 const ALLOWED_LAYERS = new Set(['api', 'application', 'domain', 'infrastructure', 'workers', '__tests__']);
 const IO_PACKAGES =
   /^(express|fastify|hono|@nestjs|@prisma|prisma|pg|mysql2|redis|ioredis|axios|@aws-sdk|stripe|openai|@anthropic-ai)(\/|$)/;
+// Driving adapters call into the module (HTTP handlers, scheduled and queue entry points). The web framework
+// is their own tool; a database driver or an API client is not.
+const DRIVING_LAYERS = ['api', 'workers'];
+const STORAGE_AND_CLIENT_PACKAGES =
+  /^(@prisma|prisma|pg|mysql2|redis|ioredis|axios|@aws-sdk|stripe|openai|@anthropic-ai)(\/|$)/;
 
 function filesIn(module: string, layer: string): string[] {
   return sourceFiles(join(MODULES_DIR, module, layer));
@@ -85,6 +90,27 @@ describe('dependency rule', () => {
         ),
     );
     expect(violations, describeViolations(violations, 'wire adapters in application/providers/')).toEqual([]);
+  });
+
+  it('driving adapters (api, workers) are thin: only their application layer, no storage or network client', () => {
+    const violations = modules().flatMap((m) =>
+      DRIVING_LAYERS.flatMap((layer) => filesIn(m, layer)).flatMap((file) =>
+        importsIn(file)
+          .filter(({ specifier }) => {
+            if (STORAGE_AND_CLIENT_PACKAGES.test(specifier)) return true;
+            const t = target(file, specifier);
+            return t?.[0] === m && t[1] !== 'application' && !DRIVING_LAYERS.includes(t[1] ?? '');
+          })
+          .map((f) => `${rel(file)}:${String(f.line)} imports ${f.specifier}`),
+      ),
+    );
+    expect(
+      violations,
+      describeViolations(
+        violations,
+        'driving adapters parse the input, call ../application and map the result: no domain, infrastructure, database driver or API client',
+      ),
+    ).toEqual([]);
   });
 });
 

@@ -27,6 +27,19 @@ pub const IO_CRATES: &[&str] = &[
     "tokio_postgres",
 ];
 
+/// Storage and network-client crates. Driving adapters (`api`, `workers`) must not use them: reading
+/// rows and calling other systems belongs behind a port, in `infrastructure`.
+pub const STORAGE_AND_CLIENT_CRATES: &[&str] = &[
+    "sqlx",
+    "diesel",
+    "sea_orm",
+    "tokio_postgres",
+    "redis",
+    "reqwest",
+    "aws_sdk_s3",
+    "aws_config",
+];
+
 /// Remove comments and the contents of string/char literals, keeping line numbers intact.
 #[must_use]
 pub fn strip(src: &str) -> String {
@@ -117,21 +130,24 @@ pub struct Reference {
     pub path: String,
 }
 
-/// Every `a::b::c`-style path in the (stripped) source, including those inside `use` trees.
+/// Every path the (stripped) source names: each leaf of every `use` tree, written out in full, and
+/// every `a::b::c`-style path elsewhere.
+///
+/// `use crate::{infrastructure::db, domain}` is `crate::infrastructure::db` and `crate::domain`: read
+/// token by token it would be `infrastructure::db`, which no rule about `crate::infrastructure` matches.
 #[must_use]
 pub fn references(src: &str) -> Vec<Reference> {
-    let clean = strip(src);
-    let mut found = Vec::new();
-    for (idx, line) in clean.lines().enumerate() {
-        let bytes: Vec<char> = line.chars().collect();
+    let (rest, mut found) = use_trees(&strip(src));
+    for (idx, line) in rest.lines().enumerate() {
+        let chars: Vec<char> = line.chars().collect();
         let mut i = 0;
-        while i < bytes.len() {
-            if bytes[i].is_alphabetic() || bytes[i] == '_' {
+        while i < chars.len() {
+            if chars[i].is_alphabetic() || chars[i] == '_' {
                 let start = i;
-                while i < bytes.len() && (bytes[i].is_alphanumeric() || bytes[i] == '_' || bytes[i] == ':') {
+                while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_' || chars[i] == ':') {
                     i += 1;
                 }
-                let token: String = bytes[start..i].iter().collect();
+                let token: String = chars[start..i].iter().collect();
                 let token = token.trim_end_matches(':').to_string();
                 if token.contains("::") {
                     found.push(Reference {
@@ -144,7 +160,135 @@ pub fn references(src: &str) -> Vec<Reference> {
             }
         }
     }
+    found.sort_by_key(|r| r.line);
     found
+}
+
+/// Takes the `use` declarations out of stripped source: returns the source with each one blanked
+/// (line numbers kept) and one reference per leaf of its tree, on the line where it starts.
+fn use_trees(clean: &str) -> (String, Vec<Reference>) {
+    let chars: Vec<char> = clean.chars().collect();
+    let word = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() || *c == '_');
+    let mut rest = String::with_capacity(clean.len());
+    let mut found = Vec::new();
+    let (mut i, mut line) = (0, 1);
+    while i < chars.len() {
+        let is_use = chars[i..].starts_with(&['u', 's', 'e'])
+            && !word(i.checked_sub(1).and_then(|p| chars.get(p)))
+            && chars.get(i + 3).is_some_and(|c| c.is_whitespace());
+        if is_use {
+            let end = chars[i..]
+                .iter()
+                .position(|c| *c == ';')
+                .map_or(chars.len(), |n| i + n);
+            let tree: String = chars[i + 3..end].iter().collect();
+            let mut paths = Vec::new();
+            expand(&tree, "", &mut paths);
+            found.extend(paths.into_iter().map(|path| Reference { line, path }));
+            for c in &chars[i..end] {
+                rest.push(if *c == '\n' { '\n' } else { ' ' });
+                line += usize::from(*c == '\n');
+            }
+            i = end;
+        } else {
+            line += usize::from(chars[i] == '\n');
+            rest.push(chars[i]);
+            i += 1;
+        }
+    }
+    (rest, found)
+}
+
+/// Writes out a `use` tree under `prefix`: `a::{b, c::{d, self}, e as f}` is `a::b`, `a::c::d`, `a::c`, `a::e`.
+fn expand(tree: &str, prefix: &str, out: &mut Vec<String>) {
+    let join = |head: &str| match (prefix.is_empty(), head.is_empty()) {
+        (true, _) => head.to_string(),
+        (false, true) => prefix.to_string(),
+        (false, false) => format!("{prefix}::{head}"),
+    };
+    let tree = tree.trim();
+    if let (Some(open), Some(close)) = (tree.find('{'), tree.rfind('}')) {
+        let base = join(tree[..open].trim().trim_end_matches("::").trim());
+        let (mut depth, mut start) = (0_usize, open + 1);
+        for (at, c) in tree[..close].char_indices().filter(|(at, _)| *at > open) {
+            match c {
+                '{' => depth += 1,
+                '}' => depth = depth.saturating_sub(1),
+                ',' if depth == 0 => {
+                    expand(&tree[start..at], &base, out);
+                    start = at + 1;
+                }
+                _ => {}
+            }
+        }
+        expand(&tree[start..close], &base, out);
+    } else {
+        // `path as alias`: the alias names nothing new.
+        match tree.split_whitespace().next() {
+            None => {}
+            Some("self") => out.push(prefix.to_string()),
+            Some(leaf) => out.push(join(leaf)),
+        }
+    }
+}
+
+/// A path made absolute for a file whose module path is `module` (`["application", "use_cases"]`):
+/// `self::x` and `super::x` become `crate::…::x`. Any other path is returned as written.
+///
+/// Inside an inline `mod name { … }` block, `super` is one level deeper than the file; such a path is
+/// resolved as if it stood at the top of the file.
+#[must_use]
+pub fn absolute(path: &str, module: &[String]) -> String {
+    let mut segments = path.split("::").peekable();
+    let mut base: Vec<&str> = module.iter().map(String::as_str).collect();
+    match segments.peek() {
+        Some(&"self") => {
+            segments.next();
+        }
+        Some(&"super") => {
+            while segments.peek() == Some(&"super") {
+                segments.next();
+                base.pop();
+            }
+        }
+        _ => return path.to_string(),
+    }
+    std::iter::once("crate")
+        .chain(base)
+        .chain(segments)
+        .collect::<Vec<_>>()
+        .join("::")
+}
+
+/// The module path of a file inside a crate's `src/`: `src/domain/model/note.rs` is
+/// `["domain", "model", "note"]`; `src/domain/mod.rs` and `src/domain.rs` are `["domain"]`; `src/lib.rs`
+/// is `[]`.
+#[must_use]
+pub fn module_of(src_dir: &Path, file: &Path) -> Vec<String> {
+    let mut parts: Vec<String> = file
+        .strip_prefix(src_dir)
+        .unwrap_or(file)
+        .with_extension("")
+        .components()
+        .filter_map(|c| c.as_os_str().to_str().map(str::to_string))
+        .collect();
+    if parts.last().is_some_and(|l| l == "mod") || parts == ["lib"] || parts == ["main"] {
+        parts.pop();
+    }
+    parts
+}
+
+/// Every reference in a file, with `self::` and `super::` paths made absolute. A missing file has none.
+#[must_use]
+pub fn file_references(src_dir: &Path, file: &Path) -> Vec<Reference> {
+    let module = module_of(src_dir, file);
+    references(&fs::read_to_string(file).unwrap_or_default())
+        .into_iter()
+        .map(|r| Reference {
+            line: r.line,
+            path: absolute(&r.path, &module),
+        })
+        .collect()
 }
 
 /// Workspace root (two levels above this crate's manifest).

@@ -34,7 +34,11 @@ the architecture is a suggestion that erodes one "just this once" import at a ti
 8. **Guard the guards.** Every architecture test asserts an *absence*, so a scanner that silently
    stops finding imports makes the whole suite pass on a broken codebase. The scanner gets its own
    tests that assert a *presence*: it finds every import form (aliased, relative, deferred,
-   multi-line), ignores comments and strings, and resolves paths correctly. Every starter ships them.
+   multi-line, grouped), ignores comments and strings, and resolves paths correctly. Above all it
+   names **the layer an import reaches, however the import is spelled**: `from pkg import
+   infrastructure`, `use crate::{infrastructure::db}` and `super::super::infrastructure` are all
+   imports of infrastructure, and a scanner that records only `pkg` or `infrastructure::db` lets
+   them through every rule. Every starter ships these tests.
 9. **Every new rule ships with its test.** A rule in `.claude/rules/` or an ADR that says
    "enforced" must point to the test that enforces it. If there's no test, it says "enforced by
    review only".
@@ -56,7 +60,7 @@ the architecture is a suggestion that erodes one "just this once" import at a ti
 | `test_domain_is_framework_free` | Domain imports only stdlib + shared kernel + its own domain |
 | `test_application_is_framework_free` | Application bans framework/ORM/HTTP/queue/SDK prefixes (`django`, `rest_framework`, `celery`, `requests`, `redis`, `stripe`, `boto3`, …) |
 | `test_application_is_orm_free` | No ORM model imports in use cases/services/handlers. **Exception: `application/providers/`** (composition root) |
-| `test_controllers_do_not_import_orm` | Driving adapters call use cases, never models |
+| `test_driving_adapters_are_thin` *(starter)* | Driving adapters (`api`, `cli`, `workers`, `mappers`) import, from their own module, only the application layer, and no ORM, database driver or API client. That is how "thin" is checked: a controller that can't reach a repository can't grow the rule that belongs in the use case |
 | `test_shared_kernel_is_innermost` | Shared kernel imports no context |
 
 ### C. Module boundaries
@@ -96,6 +100,7 @@ the architecture is a suggestion that erodes one "just this once" import at a ti
 ## 3. Python implementation
 
 ### Shared helper (`tests/architecture/_imports.py`)
+The starter ships the full version; this is its core.
 ```python
 from __future__ import annotations
 
@@ -122,14 +127,25 @@ def python_files(root: Path) -> list[Path]:
     return sorted(p for p in root.rglob("*.py") if "migrations" not in p.parts)
 
 
+def is_module(dotted: str) -> bool:
+    target = ROOT.joinpath(*dotted.split("."))
+    return target.is_dir() or target.with_suffix(".py").is_file()
+
+
 def imports_in(path: Path) -> list[Import]:
+    package = list(path.relative_to(ROOT).with_suffix("").parts[:-1])
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     found: list[Import] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             found += [Import(path, node.lineno, a.name) for a in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            found.append(Import(path, node.lineno, node.module))
+        elif isinstance(node, ast.ImportFrom):
+            up = package[: len(package) - (node.level - 1)] if node.level else []  # relative imports
+            base = ".".join([*up, node.module] if node.module else up)
+            for a in node.names:
+                # `from pkg import infrastructure` is an import of pkg.infrastructure, not of pkg
+                sub = f"{base}.{a.name}"
+                found.append(Import(path, node.lineno, sub if is_module(sub) else base))
     return found
 
 
@@ -140,8 +156,14 @@ def matches(module: str, prefix: str) -> bool:
 def fmt(violations: list[str], rule: str) -> str:
     return f"{len(violations)} violation(s) of: {rule}\n  " + "\n  ".join(violations)
 ```
-Note: `ast.walk` also catches imports deferred inside functions. That's intended, because a
-deferred import is still a dependency.
+Notes:
+- `ast.walk` also catches imports deferred inside functions. That's intended, because a deferred
+  import is still a dependency.
+- **Record the most specific module an import reaches.** The rules read the layer from the dotted
+  path, so `from components.billing import infrastructure` recorded as `components.billing` passes
+  all of them. The starter's scanner also follows attribute access through an imported package
+  (`import components.billing` then `components.billing.infrastructure.repo`) and literal dynamic
+  imports (`importlib.import_module("…")`, `__import__("…")`). Its guard tests plant each form.
 
 ### Layer purity
 ```python
@@ -237,8 +259,9 @@ the boundary part declaratively, with better incremental-adoption tooling:
   https://github.com/seddonym/import-linter
 
 Either way, keep the AST tests for what these tools don't express (layout, test hygiene,
-single-writer and security invariants: catalogue A, D, E, F). Static import analysis can't see
-`importlib` or string-based dynamic imports. Ban those in domain/application code.
+single-writer and security invariants: catalogue A, D, E, F). Static import analysis can't see a
+dynamic import whose name is computed at run time (the starter's scanner does see
+`importlib.import_module("a.literal.name")`). Don't write one in domain/application code.
 
 `import-linter` example:
 ```toml
@@ -259,10 +282,13 @@ modules = ["src.billing.infrastructure", "src.identity.infrastructure"]
 
 ## 4. Other languages (all shipped in `stacks/<language>/files`)
 
+Every stack enforces the same rules, thin driving adapters included (`api` and `workers`, plus `cli`
+and `mappers` where the layout has them).
+
 - **TypeScript:** `tests/architecture/` runs in Vitest. `scan.ts` is a comment- and string-aware
   import scanner (static, imports no app code). `boundaries.test.ts` enforces layout, domain
-  purity, application ≠ infrastructure, public `index.ts` only between modules, no module cycles and
-  an innermost shared kernel. `scanner.test.ts` guards the scanner. `dependency-cruiser` adds a
+  purity, application ≠ infrastructure, thin driving adapters, public `index.ts` only between
+  modules, no module cycles and an innermost shared kernel. `scanner.test.ts` guards the scanner. `dependency-cruiser` adds a
   graph-level second check in CI.
 - **Go:** `internal/architecture/` uses `go/parser` (imports only) over `internal/modules/<m>/`.
   The same rules apply; a module's public API is its root package. The compiler already forbids
@@ -271,13 +297,16 @@ modules = ["src.billing.infrastructure", "src.identity.infrastructure"]
 - **Rust:** one crate per module in a workspace, so the **compiler** enforces public APIs (crate
   visibility) and Cargo forbids crate cycles. `crates/architecture/` tests what the compiler can't:
   layering inside a module crate (`crate::infrastructure` from `domain`…), internals not exposed as
-  `pub mod`, no IO crates in the domain, and an innermost shared kernel.
+  `pub mod`, no IO crates in the domain, thin driving adapters, and an innermost shared kernel. Its
+  scanner writes out every leaf of a `use` tree (`use crate::{infrastructure::db}`) and makes
+  `self::` and `super::` paths absolute, so a dependency reads the same however it is written.
 - **Ruby (Rails):** Ruby has no imports; code reaches other code by naming constants, autoloaded
   by Zeitwerk (file path = constant name). `test/architecture/scan.rb` parses files with Prism (no app
   code loaded) and resolves each constant reference lexically, innermost scope first, against the
   constants `app/modules` defines; an unresolved name is external (core, a gem, Rails). The tests then
-  apply the same rules: a pure domain, application ≠ infrastructure (providers excepted), other modules
-  only through `app/modules/<module>.rb`, no module cycles, and the §3 layout. Guard tests check the
+  apply the same rules: a pure domain, application ≠ infrastructure (providers excepted), thin driving
+  adapters (`driving_adapters_test.rb`), other modules only through `app/modules/<module>.rb`, no module
+  cycles, and the §3 layout. Guard tests check the
   resolver. The gate's `zeitwerk:check` makes sure every file defines the constant its path names, which
   the resolver relies on.
 - **Java/Kotlin:** ArchUnit expresses all of the above directly.

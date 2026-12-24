@@ -54,3 +54,26 @@ func TestFindCycle(t *testing.T) {
 		t.Errorf("unexpected cycle %v", c)
 	}
 }
+
+func TestThinViolation(t *testing.T) {
+	const app = "example.com/app"
+	own := app + "/internal/modules/billing"
+	allowed := []string{
+		"net/http", "encoding/json", "github.com/go-chi/chi/v5", own, own + "/application", own + "/application/providers",
+		own + "/api/middleware", app + "/internal/sharedkernel", app + "/internal/modules/identity",
+	}
+	for _, path := range allowed {
+		if why := thinViolation(app, "billing", path); why != "" {
+			t.Errorf("%s should be allowed in a driving adapter, got: %s", path, why)
+		}
+	}
+	banned := []string{
+		own + "/infrastructure", own + "/infrastructure/repositories", own + "/domain", "database/sql",
+		"github.com/jackc/pgx/v5", "gorm.io/gorm", "github.com/aws/aws-sdk-go-v2/service/s3", "github.com/redis/go-redis/v9",
+	}
+	for _, path := range banned {
+		if thinViolation(app, "billing", path) == "" {
+			t.Errorf("%s should not be allowed in a driving adapter", path)
+		}
+	}
+}

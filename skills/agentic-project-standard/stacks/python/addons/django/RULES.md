@@ -29,7 +29,10 @@ edges; business rules live in the module's domain/application layers (`architect
    `scripts/new-module.sh <name> --domain --persistence`.
 4. **Views are thin driving adapters:** class-based DRF views that parse input into a command,
    call the module's application service, and map the result. No business logic, no ORM queries
-   in views or serializers.
+   in views or serializers. `test_driving_adapters_are_thin.py` checks what `api/`, `cli/`,
+   `workers/` and `mappers/` import: from their own module only `application` (service, commands,
+   queries, events), and neither `django.db`, the models nor a network client. An error a view
+   maps to a status code is re-exported by `application.service`.
 5. **Serializers are mappers** (`mappers/rest/`). A `SerializerMethodField` that runs a query is
    an N+1 waiting to happen. Precompute in the repository (`annotate`, `prefetch_related`).
 

@@ -5,6 +5,36 @@ warns when a project is behind. To upgrade a project: read the entries since its
 scaffold (it never overwrites, and leaves out the kit files you deleted) and merge the files it lists as
 skipped, then update the version stamp.
 
+## 0.18.1
+- **Fixed: the Python import scanner missed a layer imported by name.** `from components.billing import
+  infrastructure` was recorded as an import of `components.billing`, so the rules that read the layer from
+  the dotted path let it through: application code could import its infrastructure, and a module could
+  import another module's `domain`, without a failing test. The scanner now records the most specific
+  module an import reaches: the submodule when `from package import name` names one (re-exported classes
+  and functions still count as the package), the same for relative imports, attribute access through an
+  imported package (`import components.identity`, then `components.identity.domain.model.User`), and
+  `importlib.import_module("…")` / `__import__("…")` with a literal name.
+- **Fixed: the Rust scanner missed grouped and relative paths.** `use crate::{infrastructure::db}` was read
+  as `infrastructure::db`, and `super::super::infrastructure::db` as itself; neither matched a rule about
+  `crate::infrastructure`. The scanner now writes out every leaf of a `use` tree, including `self` and
+  aliased leaves, and makes `self::` and `super::` paths absolute from the file's place in the crate.
+  The Go, TypeScript and Ruby scanners were checked for the same mistake and didn't have it.
+- **New architecture test in every stack: driving adapters stay thin.** `api`, `workers` (and `cli`,
+  `mappers` where the layout has them) may import, from their own module, only the application layer, and
+  no ORM, database driver or API client. Python: `test_driving_adapters_are_thin.py` (the application's
+  public API only: `service`, `commands`, `queries`, `events`; with a `KNOWN_VIOLATIONS` list that can
+  only shrink). TypeScript, Go and Rust: a test beside the other boundary tests. Ruby:
+  `test/architecture/driving_adapters_test.rb`. `architecture.md` already said this; nothing checked it.
+- **The architecture summary copied into each project (`docs/architecture/README.md`) describes the
+  driving/driven split,** as `architecture.md` §2 does. It said "domain ← application ← adapters (api,
+  infrastructure)", which put the two kinds of adapter on the same side.
+- The self-test plants each of these (a failure must name the reason, not just fail), and each scanner's
+  guard tests cover the new forms.
+- To get the fixes in an existing project: copy `tests/architecture/_imports.py` and
+  `test_scanner_finds_imports.py` (Python) or `crates/architecture/` (Rust) from the kit, and re-run the
+  scaffold for the new test files. Expect new failures where code relied on the gap: fix the import,
+  don't allowlist it.
+
 ## 0.18.0
 - **Three agent commands in every scaffolded project,** beside `/review` and `/new-module`, each a short
   numbered procedure with a stop condition and "don't" lines:
