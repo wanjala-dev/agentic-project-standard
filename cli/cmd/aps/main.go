@@ -1,7 +1,6 @@
 // Command aps is the command-line tool for the agentic-project-standard kit. It scaffolds projects (aps
 // new) and audits repositories (aps doctor) from the kit embedded in it, and runs a project's own scripts
-// (aps check: scripts/check.sh; aps add module: scripts/new-module.sh). The kit's scaffold.sh and
-// doctor.sh are launchers for aps.
+// (aps check: scripts/check.sh; aps add module: scripts/new-module.sh). It is the kit's only entry point.
 //
 // This file is the composition root: it builds the adapters, wires each module's commands under one
 // root command, and turns the result into the process exit code.
@@ -31,7 +30,7 @@ import (
 // version is released together with the kit, so it equals the kit's VERSION file (the self-test checks
 // this). It is a variable only so a release build can stamp it with -ldflags "-X main.version=...";
 // nothing assigns it at run time.
-var version = "0.20.0"
+var version = "0.21.0"
 
 // env is the process environment main hands to run, so tests can supply their own.
 type env struct {
@@ -111,9 +110,8 @@ func newRoot(e env) *cobra.Command {
 		Use:   "aps",
 		Short: "Scaffold, audit and check projects built to the agentic-project-standard",
 		Long: "aps scaffolds projects (aps new) and audits repositories (aps doctor) from the\n" +
-			"agentic-project-standard kit embedded in it; the kit's scaffold.sh and doctor.sh run the same\n" +
-			"code. In a project it runs scripts/check.sh (aps check) and scripts/new-module.sh (aps add\n" +
-			"module) and returns their exit codes. Usage errors exit 2.\n\n" +
+			"agentic-project-standard kit embedded in it. In a project it runs scripts/check.sh (aps check)\n" +
+			"and scripts/new-module.sh (aps add module) and returns their exit codes. Usage errors exit 2.\n\n" +
 			"--kit or $" + kit.EnvVar + " uses a kit directory instead of the embedded kit (kit development).",
 		Version:       version,
 		SilenceUsage:  true,

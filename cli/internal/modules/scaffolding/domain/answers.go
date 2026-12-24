@@ -54,8 +54,6 @@ type Options struct {
 	DryRun        bool
 	Restore       bool // also write the kit files the project deleted
 	Interactive   bool
-	ShowVersion   bool
-	ShowHelp      bool
 	Given         []string // the options given, in order (an --iac project refuses the app options)
 }
 
@@ -162,20 +160,9 @@ func (e *UsageError) Error() string { return e.Msg }
 
 func usagef(format string, a ...any) error { return &UsageError{Msg: fmt.Sprintf(format, a...)} }
 
-// ParseArgs reads scaffold.sh's command line: options and one target directory, or the legacy form
-// "<dir> <python|common> [name]".
+// ParseArgs reads the engine's command line: options and one target directory.
 func ParseArgs(args []string) (Options, error) {
 	var o Options
-	if len(args) >= 2 && !strings.HasPrefix(args[0], "-") && (args[1] == "python" || args[1] == "common") {
-		o.Target, o.Lang = args[0], args[1]
-		if o.Lang == "common" {
-			o.Lang = "none"
-		}
-		if len(args) >= 3 {
-			o.Name = args[2]
-		}
-		return o, nil
-	}
 	str, flags := optionMaps(&o)
 	for rest := args; len(rest) > 0; {
 		a := rest[0]
@@ -192,9 +179,6 @@ func ParseArgs(args []string) (Options, error) {
 		}
 		if p, ok := flags[a]; ok {
 			*p = true
-			if o.ShowVersion || o.ShowHelp {
-				return o, nil // scaffold.sh prints and exits as soon as it sees these
-			}
 			continue
 		}
 		switch {
@@ -222,12 +206,11 @@ func optionMaps(o *Options) (map[string]*string, map[string]*bool) {
 	}
 	flags := map[string]*bool{
 		"--no-ai": &o.NoAI, "--json": &o.JSON, "--dry-run": &o.DryRun, "--restore": &o.Restore, "--interactive": &o.Interactive,
-		"--version": &o.ShowVersion, "-h": &o.ShowHelp, "--help": &o.ShowHelp,
 	}
 	return str, flags
 }
 
-// OptionNames lists every option the command line takes (scaffold.sh's and aps new's), sorted.
+// OptionNames lists every option the command line takes (aps new's flags), sorted.
 func OptionNames() []string {
 	var o Options
 	str, flags := optionMaps(&o)
@@ -242,7 +225,7 @@ func OptionNames() []string {
 	return names
 }
 
-// SplitList splits a comma list as scaffold.sh does: spaces removed, empty items dropped.
+// SplitList splits a comma list: spaces removed, empty items dropped.
 func SplitList(s string) []string {
 	var out []string
 	for _, x := range strings.Split(s, ",") {

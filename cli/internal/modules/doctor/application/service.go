@@ -1,5 +1,5 @@
 // Package application holds doctor's use case: audit a repository and report, as text or JSON, with
-// doctor.sh's exit codes (0 no failures, 1 failures, 2 usage).
+// these exit codes: 0 no failures, 1 failures, 2 usage.
 package application
 
 import (
@@ -23,7 +23,7 @@ type Kits interface {
 	Load(dir string) (domain.Kit, error)
 }
 
-// Request is one doctor run: doctor.sh's command line.
+// Request is one doctor run: its command line.
 type Request struct {
 	KitDir  string
 	WorkDir string // a relative dir is relative to this ("" = the current directory)
@@ -41,17 +41,6 @@ type Service struct {
 // NewService wires the use case to its ports.
 func NewService(r Repos, k Kits) *Service { return &Service{repos: r, kits: k} }
 
-// Help is doctor's usage text.
-const Help = `doctor: check whether a repo meets the agentic-project-standard, and say how to fix what doesn't.
-Works on scaffolded repos and on existing repos you want to bring up to standard.
-
-  doctor.sh [dir]            human-readable report
-  doctor.sh --json [dir]     machine-readable report (for agents and CI)
-
-Exit code: 0 = no failures (warnings allowed), 1 = at least one failure, 2 = usage error.
-Read-only: it never changes the repo.
-`
-
 // Run audits a repository and returns the exit code.
 func (s *Service) Run(ctx context.Context, r Request) int {
 	asJSON, dir := false, "."
@@ -59,9 +48,6 @@ func (s *Service) Run(ctx context.Context, r Request) int {
 		switch {
 		case a == "--json":
 			asJSON = true
-		case a == "-h" || a == "--help":
-			_, _ = io.WriteString(r.Stdout, Help) // nowhere left to report a failed write
-			return 0
 		case strings.HasPrefix(a, "-"):
 			_, _ = fmt.Fprintf(r.Stderr, "doctor: unknown option %s\n", a)
 			return 2
@@ -104,8 +90,8 @@ func (s *Service) Run(ctx context.Context, r Request) int {
 	return 0
 }
 
-// jstr escapes a string for the report: backslash and quote escaped, newlines dropped (as doctor.sh
-// does), other control characters escaped.
+// jstr escapes a string for the report: backslash and quote escaped, newlines dropped, other control
+// characters escaped.
 func jstr(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -124,7 +110,7 @@ func jstr(s string) string {
 	return b.String()
 }
 
-// WriteJSON prints the report as one line of JSON, in doctor.sh's shape.
+// WriteJSON prints the report as one line of JSON. The shape is a contract: agents and CI parse it.
 func WriteJSON(w *bytes.Buffer, rep *domain.Report) {
 	iac := rep.IAC
 	if iac == "" {

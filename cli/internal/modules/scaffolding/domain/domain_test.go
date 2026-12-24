@@ -128,13 +128,7 @@ func TestParseArgs(t *testing.T) {
 	if o, _ = ParseArgs([]string{"--no-ddd", "x"}); o.DDD != "false" {
 		t.Error("--no-ddd")
 	}
-	if o, _ = ParseArgs([]string{"d", "common", "n"}); o.Lang != "none" || o.Name != "n" || o.Target != "d" {
-		t.Errorf("legacy: %+v", o)
-	}
-	if o, _ = ParseArgs([]string{"--version", "--bogus"}); !o.ShowVersion {
-		t.Error("--version stops parsing")
-	}
-	for _, bad := range [][]string{{"--bogus"}, {"a", "b"}, {"--lang"}} {
+	for _, bad := range [][]string{{"--bogus"}, {"a", "b"}, {"--lang"}, {"--help"}, {"--version"}} {
 		var ue *UsageError
 		if _, err := ParseArgs(bad); !errors.As(err, &ue) {
 			t.Errorf("%v: want a usage error, got %v", bad, err)

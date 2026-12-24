@@ -44,7 +44,7 @@ type VCS interface {
 	DeletedSince(ctx context.Context, dir, rel string) map[string]bool
 }
 
-// Request is one scaffold run: scaffold.sh's command line and the terminal it runs on.
+// Request is one scaffold run: the command line and the terminal it runs on.
 type Request struct {
 	KitDir        string // "" = the embedded kit
 	WorkDir       string // a relative target is relative to this ("" = the current directory)
@@ -66,49 +66,8 @@ type Service struct {
 // NewService wires the use case to its ports.
 func NewService(k KitSource, t Target, v VCS) *Service { return &Service{kits: k, target: t, vcs: v} }
 
-// Usage is the help text: scaffold.sh --help and aps new's option reference.
-const Usage = `Scaffold a project from the agentic-project-standard kit. Never overwrites an existing file:
-anything already present is listed as SKIPPED so you can merge it by hand.
-
-  scaffold.sh                              interactive: asks for the essentials
-  scaffold.sh [options] <dir>
-    --lang      python | typescript | go | rust | ruby | none (default: python; ruby means Rails)
-    --iac       opentofu: an infrastructure repo instead of an app (OpenTofu on AWS: live/<env> roots,
-                modules/, bootstrap/, policy/). Not combinable with --lang, --framework, --deploy or
-                --addons; CI is github or none. No Dockerfile, runtime contract or DDD docs.
-    --framework none | django | flask (python) | encore | react (typescript) | rails (ruby): a runnable app
-                django brings the postgres and celery add-ons, Valkey (Redis-compatible) and gunicorn;
-                encore is Encore v2, self-hosted (never Encore Cloud), with Express and Postgres;
-                react is a frontend: a single-page app (Vite) with the same module layout and
-                architecture tests, its components as the driving adapter, served by nginx;
-                rails is a Rails API on Postgres (Ruby is supported through Rails)
-    --addons    comma list: celery, ai (python only), postgres (any); django = --framework django
-    --no-ai     django without the ai add-on (pgvector, embeddings, LangGraph, a sample knowledge module)
-    --profile   prototype | service | product                 (default: service)
-    --ci        github | gitlab | buildkite | none            (default: github)
-    --deploy    none | k8s: Kustomize manifests + a local k3d cluster  (default: none)
-    --ddd / --no-ddd   strategic DDD docs: glossary, context map, canvas (default: on for product)
-    --agents    comma list of agents to write hook config for: claude, codex, cursor, copilot,
-                gemini, or "all"                              (default: all)
-    --name      project name                                  (default: dir name)
-    --module    Go module path                                (default: example.com/<name>)
-  House preferences (defaults shown; change them to fit your team):
-    --ai-attribution none | allowed                           (default: none)
-    --python <version>                                        (default: 3.14)
-    --line-length <n>                                         (default: python 120, ts/rust 110)
-  Output:
-    --json      print a machine-readable result on stdout (for agents and scripts)
-    --dry-run   show what would be copied or skipped; write nothing
-    --interactive  ask on stdin even when not a terminal (for scripted answers)
-    --restore   also write the kit's files this project deleted. A re-run leaves them out: the stamp
-                (.agentic-standard.json) lists every file the kit wrote, and for a project stamped
-                before that list existed, git history says what was deleted since
-  Every language stack gets a Dockerfile and the runtime contract (docs/runbooks/runtime.md).
-  scaffold.sh <dir> <python|common> [name]                    legacy form (common = --lang none)
-`
-
 // Scaffold runs one scaffold and returns the process exit code: 0, or 1 for a rejected choice or a
-// failure (reported as "error: ..." on stderr, as scaffold.sh does).
+// failure (reported as "error: ..." on stderr).
 func (s *Service) Scaffold(ctx context.Context, r Request) int {
 	if err := s.scaffold(ctx, r); err != nil {
 		_, _ = fmt.Fprintf(r.Stderr, "error: %v\n", err) // nowhere left to report a failed write
@@ -126,17 +85,9 @@ func (s *Service) scaffold(ctx context.Context, r Request) error {
 	if err != nil {
 		return fmt.Errorf("loading the kit: %w", err)
 	}
-	if o.ShowVersion {
-		_, err := fmt.Fprintln(r.Stdout, k.Version)
-		return wrapWrite(err)
-	}
-	if o.ShowHelp {
-		_, err := io.WriteString(r.Stdout, Usage)
-		return wrapWrite(err)
-	}
 	if o.Target == "" || o.Interactive {
 		if !o.Interactive && !r.StdinTerminal {
-			return errors.New("no target dir given and no terminal to ask on (see --help)")
+			return errors.New("no target dir given and no terminal to ask on (see aps new --help)")
 		}
 		if err := s.prompt(k, &o, r); err != nil {
 			return err
@@ -316,7 +267,7 @@ func (s *Service) write(ctx context.Context, k *domain.Kit, plan *domain.Plan, d
 	return nil
 }
 
-// prompt asks kit.toml's questions on stdin, as scaffold.sh's interactive mode does.
+// prompt asks kit.toml's questions on stdin (interactive mode).
 func (s *Service) prompt(k *domain.Kit, o *domain.Options, r Request) error {
 	if _, err := fmt.Fprintf(r.Stdout, "agentic-project-standard %s: new project\n", k.Version); err != nil {
 		return wrapWrite(err)

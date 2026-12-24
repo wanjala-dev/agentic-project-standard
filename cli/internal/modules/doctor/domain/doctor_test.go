@@ -163,7 +163,7 @@ func TestEachMistakeIsCaught(t *testing.T) {
 		"arch-tests": "fail no architecture tests (tests/architecture)",
 	})
 	if rep.Profile != "" {
-		t.Errorf("a stamp without a profile reports an empty profile, as doctor.sh: %q", rep.Profile)
+		t.Errorf("a stamp without a profile reports an empty profile: %q", rep.Profile)
 	}
 }
 

@@ -63,20 +63,27 @@ func TestCommandsReachTheirTargets(t *testing.T) {
 	if code != 0 || !strings.Contains(out, `"go.mod"`) || !strings.Contains(out, `"dry_run": true`) {
 		t.Errorf("aps new: %d %s", code, out)
 	}
-	t.Chdir(dir) // the hidden script commands take scaffold.sh's and doctor.sh's arguments verbatim: no -C
-	code, out, _ = f.run(t, "__scaffold", "leg", "common", "leg-name", "--json")
+	code, out, _ = f.run(t, "-C", dir, "new", "--lang", "none", "--name", "leg-name", "leg")
 	if code != 0 || !strings.Contains(out, "Scaffolded 'leg-name' (none,") {
-		t.Errorf("aps __scaffold (legacy form, as scaffold.sh passes it): %d %s", code, out)
+		t.Errorf("aps new: %d %s", code, out)
 	}
-	code, out, _ = f.run(t, "doctor", "--json", "leg")
+	code, out, _ = f.run(t, "-C", dir, "doctor", "--json", "leg")
 	if code != 1 || !strings.Contains(out, `"scaffolded": true`) {
 		t.Errorf("aps doctor: %d %s", code, out)
 	}
-	if code, out, _ := f.run(t, "__doctor", "-h"); code != 0 || !strings.Contains(out, "Exit code: 0 = no failures") {
-		t.Errorf("aps __doctor -h: %d %s", code, out)
+	if code, out, _ := f.run(t, "doctor", "-h"); code != 0 || !strings.Contains(out, "Exit code: 0 = no failures") {
+		t.Errorf("aps doctor -h: %d %s", code, out)
 	}
-	if code, _, errOut := f.run(t, "__scaffold", "--lang", "cobol", "x"); code != 1 || !strings.Contains(errOut, "unknown --lang 'cobol'") {
+	if code, out, _ := f.run(t, "new", "--help"); code != 0 || !strings.Contains(out, "--framework none | django | flask (python)") || !strings.Contains(out, "(default: service)") {
+		t.Errorf("aps new --help prints the option reference: %d %s", code, out)
+	}
+	if code, _, errOut := f.run(t, "-C", dir, "new", "--lang", "cobol", "x"); code != 1 || !strings.Contains(errOut, "unknown --lang 'cobol'") {
 		t.Errorf("a rejected scaffold: %d %q", code, errOut)
+	}
+	for _, gone := range []string{"__scaffold", "__doctor"} { // the commands scaffold.sh and doctor.sh ran
+		if code, _, _ := f.run(t, gone); code != 2 {
+			t.Errorf("aps %s: exit %d, want a usage error", gone, code)
+		}
 	}
 }
 

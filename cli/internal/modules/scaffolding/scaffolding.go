@@ -21,7 +21,7 @@ type Config struct {
 	Revision      string // the VCS revision the binary was built from, recorded in the stamp
 }
 
-// OptionNames lists every option of the scaffold command line (scaffold.sh's and aps new's).
+// OptionNames lists every option of the scaffold command line (aps new's flags).
 func OptionNames() []string { return domain.OptionNames() }
 
 // Engine scaffolds projects.
@@ -35,7 +35,7 @@ func New(c Config) *Engine {
 	return &Engine{cfg: c, svc: application.NewService(infrastructure.Kits{}, infrastructure.Disk{}, infrastructure.Git{})}
 }
 
-// Scaffold runs one scaffold with scaffold.sh's command line and returns its exit code. kitDir "" uses
+// Scaffold runs one scaffold with the engine's command line and returns its exit code. kitDir "" uses
 // the kit embedded in the binary; workDir "" the current directory.
 func (e *Engine) Scaffold(ctx context.Context, kitDir, workDir string, args []string) int {
 	return e.svc.Scaffold(ctx, application.Request{

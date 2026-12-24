@@ -4,8 +4,8 @@ package sharedkernel
 
 import "fmt"
 
-// Invocation is one run of a bash script: the kit's (scaffold.sh, doctor.sh) or a project's
-// (scripts/check.sh, scripts/new-module.sh). Args are passed through verbatim.
+// Invocation is one run of a project's bash script (scripts/check.sh, scripts/new-module.sh). Args are
+// passed through verbatim.
 type Invocation struct {
 	Script string   // absolute path; run as `bash <Script> <Args...>`
 	Args   []string // arguments, verbatim
@@ -14,7 +14,7 @@ type Invocation struct {
 }
 
 // ExitUsage is the exit code for a usage error: bad flags, an unknown command, or no kit or project to
-// act on. doctor.sh and check.sh use 2 the same way.
+// act on. A project's scripts/check.sh uses 2 the same way.
 const ExitUsage = 2
 
 // ExitError carries a process exit code up to main. Err is nil when the script already reported the

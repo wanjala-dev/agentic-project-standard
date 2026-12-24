@@ -1,6 +1,5 @@
 // Package kit is the public API of the kit module: `aps new` (the scaffolding engine), `aps doctor` (the
-// doctor module) and `aps version`, plus the hidden commands scaffold.sh and doctor.sh hand their
-// command lines to. Other packages import only this one.
+// doctor module) and `aps version`. Other packages import only this one.
 package kit
 
 import (
@@ -26,5 +25,5 @@ type Config struct {
 // Commands returns the module's commands.
 func Commands(c Config) []*cobra.Command {
 	svc := application.NewService(infrastructure.Locator{Getenv: c.Getenv}, c.Engine, c.Doctor, c.EmbeddedVersion)
-	return []*cobra.Command{api.NewCmd(svc), api.DoctorCmd(svc), api.VersionCmd(svc, c.CLIVersion), api.ScaffoldScriptCmd(svc), api.DoctorScriptCmd(svc)}
+	return []*cobra.Command{api.NewCmd(svc), api.DoctorCmd(svc), api.VersionCmd(svc, c.CLIVersion)}
 }

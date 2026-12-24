@@ -104,7 +104,7 @@ func (r *resolver) rules(phase string, extra []Rule, kv ...string) error {
 	return nil
 }
 
-// Resolve turns raw options into validated answers, in scaffold.sh's order, so the first error a user
+// Resolve turns raw options into validated answers, in a fixed order, so the first error a user
 // sees is the same. target resolves the target directory: the path to report (absolute when it exists or
 // will be created, else as given) and the name it gives a project (the directory's own name when it
 // exists, else the last element as given). Nothing is written.

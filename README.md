@@ -53,10 +53,9 @@ Run one command, answer a few questions, and get a repo where the rules are **en
 |---|---|
 | `skills/agentic-project-standard/SKILL.md` | The standard: size profiles, working rules, day-one checklist, definition of done |
 | `…/architecture.md`, `operations.md`, `architecture-tests.md` | The reasoning: module rules and DDD, running it in production, how the tests work |
-| `…/stacks/` | Tested starters for **python** (frameworks **django**, **flask**; add-ons **celery**, **postgres**), **typescript**, **go**, **rust**, and **iac-opentofu** (infrastructure repos) |
+| `…/stacks/` | Tested starters for **python** (frameworks **django**, **flask**; add-ons **celery**, **postgres**), **typescript** (frameworks **encore**, **react**), **go**, **rust**, **ruby** (**rails**), and **iac-opentofu** (infrastructure repos) |
 | `…/starter/`, `templates/`, `ci/` | Stack-neutral files: hooks, scripts, `AGENTS.md`, rules, CI for each provider |
-| `scaffold.sh`, `doctor.sh` | Scaffold a project (never overwrites, never brings back a file you deleted); check any repo against the standard (launchers for `aps`) |
-| `cli/` | `aps`, the Go implementation of scaffolding and doctor, with the kit embedded; it also runs a project's gate |
+| `cli/` | `aps`, the command-line tool and the only entry point, with the kit embedded: `aps new` scaffolds a project (never overwrites, never brings back a file you deleted), `aps doctor` checks any repo against the standard, and in a project it runs the gate |
 | `selftest/run.sh` | Proves the gate passes when clean and that every planted problem is caught |
 
 ## Install
@@ -69,45 +68,51 @@ Run one command, answer a few questions, and get a repo where the rules are **en
 or in one step on Claude Code 2.1.275+: `/plugin install agentic-project-standard --marketplace wanjala-dev/agentic-project-standard`
 
 Then ask Claude to "start a new Go service to the project standard", or run
-`/agentic-project-standard:doctor` in an existing repo.
+`/agentic-project-standard:doctor` in an existing repo. The plugin's skills run `aps`, so install it too:
 
-**Any other agent, or no agent** (plain scripts):
+**The command-line tool, `aps`.** Everything goes through it: with the plugin, with any other agent, or
+with no agent. It carries the kit inside it, so there is nothing else to clone.
 ```bash
-git clone https://github.com/wanjala-dev/agentic-project-standard.git
-agentic-project-standard/scaffold.sh            # interactive
-agentic-project-standard/scaffold.sh --framework django --deploy k8s ./my-service   # Django + DRF + Celery + Valkey + Postgres
-agentic-project-standard/scaffold.sh --framework flask --addons postgres ./my-api
-agentic-project-standard/scaffold.sh --framework encore --deploy k8s ./my-svc        # Encore v2, self-hosted
-agentic-project-standard/scaffold.sh --framework rails --deploy k8s ./my-api         # Rails API
-agentic-project-standard/scaffold.sh --framework react ./my-web                      # React frontend (Vite, nginx)
-agentic-project-standard/scaffold.sh --lang typescript --ci gitlab ./my-api
-agentic-project-standard/scaffold.sh --lang go --module github.com/me/svc --ci buildkite ./svc
-agentic-project-standard/scaffold.sh --lang go --addons postgres --deploy k8s ./svc   # + Kubernetes
-agentic-project-standard/scaffold.sh --lang rust ./engine
-agentic-project-standard/scaffold.sh --iac opentofu ./infra                         # OpenTofu on AWS
-agentic-project-standard/doctor.sh ./existing-repo      # what would it take to meet the standard?
+go install github.com/wanjala-dev/agentic-project-standard/cli/cmd/aps@latest   # with Go 1.27+
+```
+Without Go, download the release for your platform and check it before you run it (needs `gh`):
+```bash
+os=$(uname -s | tr '[:upper:]' '[:lower:]'); arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+gh release download --repo wanjala-dev/agentic-project-standard --pattern "aps_*_${os}_${arch}.tar.gz" --pattern checksums.txt
+shasum -a 256 --check --ignore-missing checksums.txt     # Linux: sha256sum --check --ignore-missing checksums.txt
+gh attestation verify aps_*_"${os}_${arch}".tar.gz --repo wanjala-dev/agentic-project-standard
+tar -xzf aps_*_"${os}_${arch}".tar.gz aps && mkdir -p ~/.local/bin && mv aps ~/.local/bin/   # or anywhere on PATH
+```
+Every release is built by CI from a tag, with a checksum, an SBOM and a build-provenance attestation.
+```bash
+aps new                                                 # interactive
+aps new ./my-service --framework django --deploy k8s    # Django + DRF + Celery + Valkey + Postgres
+aps new ./my-api --framework flask --addons postgres
+aps new ./my-svc --framework encore --deploy k8s        # Encore v2, self-hosted
+aps new ./my-api --framework rails --deploy k8s         # Rails API
+aps new ./my-web --framework react                      # React frontend (Vite, nginx)
+aps new ./my-api --lang typescript --ci gitlab
+aps new ./svc --lang go --module github.com/me/svc --ci buildkite
+aps new ./svc --lang go --addons postgres --deploy k8s  # + Kubernetes
+aps new ./engine --lang rust
+aps new ./infra --iac opentofu                          # OpenTofu on AWS
+aps new --help                                          # every option, what it brings, its default
+aps doctor ./existing-repo                              # what would it take to meet the standard?
+aps doctor ./existing-repo --json                       # exit 0 ok, 1 failures, 2 usage
 ```
 Then, in the new repo: `scripts/install-tools.sh && scripts/check.sh`. With `--deploy k8s`:
 `scripts/install-tools.sh kubectl k3d && scripts/k8s.sh up && scripts/k8s.sh deploy`.
 
-**Command-line tool (`aps`).** scaffold.sh and doctor.sh run `aps`, the kit's Go implementation, which
-carries the kit inside it. They get it for you: a published release of the kit's version, checked against
-its checksum and, with `gh` logged in, its build-provenance attestation; or, in a checkout with Go 1.27+,
-a build from the checkout (until the first release is published, that is the way: install Go 1.27+). Use
-`aps` directly for `--help`, examples and shell completion:
+In a project, `aps` also runs the project's own scripts, from any subdirectory:
 ```bash
-cd agentic-project-standard && go build -o aps ./cli/cmd/aps    # or download a release
-./aps new ./svc --lang go --profile product         # what scaffold.sh runs (every flag, --json, --dry-run)
-./aps doctor ./existing-repo --json                 # what doctor.sh runs; exit 0 ok, 1 failures, 2 usage
-cd svc && aps check                                 # the project's scripts/check.sh, from any subdirectory
+aps check                                           # the project's scripts/check.sh
 aps check format lint --keep-going --skip image     # named steps; CHECK_KEEP_GOING / CHECK_SKIP
 aps add module orders --domain                      # scripts/new-module.sh (--persistence for Django)
 aps version                                         # CLI version and the kit it uses
 source <(aps completion bash)                       # also zsh, fish, powershell
-gh attestation verify --repo wanjala-dev/agentic-project-standard aps_<version>_<os>_<arch>.tar.gz
 ```
 The kit is the one embedded in `aps`; `--kit <dir>` or `$APS_KIT_DIR` uses a kit directory instead (kit
-development; scaffold.sh always uses the files beside it). The kit is described by TOML manifests
+development). The kit is described by TOML manifests
 (`kit.toml`, and a `<layer>.toml` beside each layer): adding a stack is adding files and a manifest.
 `aps check` and `aps add module` need only the project. On a terminal, `aps`, `aps --help` and
 `aps version` show a small ASCII banner; never with `--json`, when piped, in CI, or with `NO_COLOR` or
@@ -119,7 +124,7 @@ development; scaffold.sh always uses the files beside it). The kit is described 
   and the fix; hooks feed lint errors and boundary violations back to the agent as it works.
 - **Rules are enforced, and the guards fail closed.** One set of guard scripts is wired for Claude
   Code, Codex, Cursor, Copilot and Gemini. Claude Code also gets permission rules.
-- **Machine-readable everywhere:** `scaffold.sh --json --dry-run`, `doctor.sh --json`,
+- **Machine-readable everywhere:** `aps new --json --dry-run`, `aps doctor --json`,
   `scripts/wt.sh claims --json`, `scripts/check.sh --list`.
 - **Parallel agents don't collide:** `scripts/wt.sh` gives each task a worktree and a claim on its paths.
 - **Independent review:** a reviewer subagent with fresh context (`/review`).

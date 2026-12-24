@@ -144,18 +144,15 @@ func TestScaffoldErrors(t *testing.T) {
 	dir := t.TempDir()
 	for args, want := range map[string]string{
 		"--bogus": "error: unknown option --bogus\n",
-		"":        "error: no target dir given and no terminal to ask on (see --help)\n",
+		"":        "error: no target dir given and no terminal to ask on (see aps new --help)\n",
+		// aps answers --help and --version itself, before the engine runs: the engine has neither.
+		"--help":    "error: unknown option --help\n",
+		"--version": "error: unknown option --version\n",
 	} {
 		r := scaffold(t, &fakeGit{}, dir, "", false, strings.Fields(args)...)
 		if r.code != 1 || r.stderr != want {
 			t.Errorf("%q: exit %d, stderr %q; want %q", args, r.code, r.stderr, want)
 		}
-	}
-	if r := scaffold(t, &fakeGit{}, dir, "", false, "--version"); r.code != 0 || strings.TrimSpace(r.stdout) == "" {
-		t.Errorf("--version: %+v", r)
-	}
-	if r := scaffold(t, &fakeGit{}, dir, "", false, "--help"); r.code != 0 || !strings.Contains(r.stdout, "Never overwrites") {
-		t.Errorf("--help: %+v", r)
 	}
 	if r := scaffold(t, &fakeGit{initErr: errors.New("boom")}, dir, "", false, "--lang", "none", "y"); r.code != 1 || !strings.Contains(r.stderr, "boom") {
 		t.Errorf("git init failure: %+v", r)
@@ -246,7 +243,7 @@ func has(list []string, s string) bool {
 	return false
 }
 
-// The bug: re-running scaffold.sh on a project brought back the files it had deleted on purpose.
+// The bug: re-running the scaffold on a project brought back the files it had deleted on purpose.
 func TestRescaffoldLeavesOutDeletedFiles(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "p")

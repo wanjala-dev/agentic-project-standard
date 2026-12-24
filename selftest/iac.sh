@@ -97,7 +97,7 @@ section_iac() {
   quiet scripts/check.sh && ok "the gate passes again after every planted mistake is removed" || { bad "gate after cleanup"; show_log; }
 
   echo "== iac: doctor and option errors"
-  "$here/doctor.sh" --json . > "$tmp/doc.json"
+  aps doctor --json . > "$tmp/doc.json"
   [ "$(jq -r '[.checks[] | select(.status == "fail") | .id] | join(",")' "$tmp/doc.json")" = "agents-md" ] \
     && [ "$(jq -r '[.checks[] | select(.id == "arch-tests" or .id == "lockfile") | .status] | join(",")' "$tmp/doc.json")" = "pass,pass" ] \
     && ! jq -e '.checks[] | select(.id == "container")' "$tmp/doc.json" >/dev/null \
@@ -106,10 +106,10 @@ section_iac() {
   local o
   for o in "--lang go" "--framework django" "--deploy k8s" "--addons postgres" "--ddd" "--ci gitlab" "--ci buildkite"; do
     # shellcheck disable=SC2086 # o is a list of flags
-    if "$here/scaffold.sh" --iac opentofu $o "$tmp/iac-bad" >"$tmp/last.log" 2>&1; then bad "--iac opentofu $o accepted"
+    if aps new --iac opentofu $o "$tmp/iac-bad" >"$tmp/last.log" 2>&1; then bad "--iac opentofu $o accepted"
     elif grep -q -- '--iac opentofu' "$tmp/last.log" && [ ! -e "$tmp/iac-bad" ]; then ok "rejects --iac opentofu $o with a clear error"
     else bad "--iac opentofu $o: unclear error"; show_log; fi
   done
-  if "$here/scaffold.sh" --iac terraform "$tmp/iac-bad2" >"$tmp/last.log" 2>&1; then bad "--iac terraform accepted"; else grep -q "unknown --iac 'terraform'" "$tmp/last.log" && ok "rejects an unknown --iac (Terraform is not supported: BUSL)"; fi
+  if aps new --iac terraform "$tmp/iac-bad2" >"$tmp/last.log" 2>&1; then bad "--iac terraform accepted"; else grep -q "unknown --iac 'terraform'" "$tmp/last.log" && ok "rejects an unknown --iac (Terraform is not supported: BUSL)"; fi
   cd "$here" || return
 }

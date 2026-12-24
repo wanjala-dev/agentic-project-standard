@@ -1,5 +1,5 @@
-// Package doctor is the public API of the doctor module: the Go implementation of doctor.sh, which
-// audits a repository against the standard. Other packages import only this one.
+// Package doctor is the public API of the doctor module, which audits a repository against the
+// standard. Other packages import only this one.
 package doctor
 
 import (
@@ -26,7 +26,7 @@ func New(c Config) *Doctor {
 	return &Doctor{cfg: c, svc: application.NewService(infrastructure.Disk{}, infrastructure.Kits{})}
 }
 
-// Run audits with doctor.sh's command line and returns its exit code. kitDir "" uses the embedded kit.
+// Run audits with doctor's command line and returns its exit code. kitDir "" uses the embedded kit.
 func (d *Doctor) Run(ctx context.Context, kitDir, workDir string, args []string) int {
 	return d.svc.Run(ctx, application.Request{KitDir: kitDir, WorkDir: workDir, Args: args, Stdout: d.cfg.Stdout, Stderr: d.cfg.Stderr})
 }

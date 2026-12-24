@@ -2,6 +2,7 @@
 
 - Status: accepted; built in four steps, completed in v0.15.0 (see "Delivery"). Supersedes [0001](0001-aps-cli-wraps-the-kit-scripts.md)
   for scaffolding and doctor. `aps check` and `aps add module` keep running the project's own scripts.
+  Section 6's launchers (scaffold.sh, doctor.sh) were removed in v0.21.0: see [0003](0003-aps-is-the-only-entry-point.md).
 - Date: 2026-12-23
 
 ## Context

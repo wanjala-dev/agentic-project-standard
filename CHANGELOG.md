@@ -1,9 +1,26 @@
 # Changelog
 
-Projects record the version they were scaffolded from in `.agentic-standard.json`; `doctor.sh`
+Projects record the version they were scaffolded from in `.agentic-standard.json`; `aps doctor`
 warns when a project is behind. To upgrade a project: read the entries since its version, re-run the
 scaffold (it never overwrites, and leaves out the kit files you deleted) and merge the files it lists as
 skipped, then update the version stamp.
+
+## 0.21.0
+- **Breaking: `scaffold.sh` and `doctor.sh` are removed. `aps` is the only entry point.** Use `aps new`
+  and `aps doctor`; the options are the same (the directory can come before or after them). Gone with
+  them: the launcher (`aps-launch.sh`) that downloaded or built `aps` for the scripts, the hidden
+  `aps __scaffold` and `aps __doctor` commands they ran, and the legacy `<dir> python|common [name]`
+  form. Why: [ADR 0003](docs/adr/0003-aps-is-the-only-entry-point.md).
+- **Install `aps` yourself,** once: `go install github.com/wanjala-dev/agentic-project-standard/cli/cmd/aps@latest`
+  with Go 1.27+, or the release archive for your platform, checked against its checksum and
+  build-provenance attestation (README.md and SKILL.md give the commands). The kit is embedded in the
+  binary, so nothing else is needed. The skill tells the agent to compare `aps version` with its own
+  version first.
+- **`aps new --help` prints the full option reference:** what each choice brings, and its default. It was
+  reachable only through `scaffold.sh --help` before.
+- `aps doctor`'s fix for a repo that was never scaffolded is now an `aps new` command.
+- The self-test and the evals scaffold with `aps`: `$APS_BIN` when set, otherwise a build from the
+  checkout, always with the checkout's kit.
 
 ## 0.20.0
 - **New: `--framework react`, a frontend with the same architecture.** `scaffold.sh --framework react ./web`

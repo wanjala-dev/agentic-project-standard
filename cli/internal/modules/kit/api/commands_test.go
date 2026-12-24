@@ -116,24 +116,6 @@ func TestDoctorPassesJSONAndDir(t *testing.T) {
 	}
 }
 
-func TestScriptCommandsPassArgumentsVerbatim(t *testing.T) {
-	t.Parallel()
-	e := &fakeEngine{code: 4}
-	svc := newSvc(fakeLocator{}, e)
-	for _, tc := range []struct {
-		cmd  *cobra.Command
-		args []string
-	}{
-		{ScaffoldScriptCmd(svc), []string{"__scaffold", "dir", "python", "name", "--help", "--kit", "x"}},
-		{DoctorScriptCmd(svc), []string{"__doctor", "--json", "-h", "--bogus"}},
-	} {
-		_, err := execute(t, tc.cmd, tc.args...)
-		if exitCode(err) != 4 || !reflect.DeepEqual(e.args, tc.args[1:]) {
-			t.Errorf("%s: exit %d, args %v", tc.args[0], exitCode(err), e.args)
-		}
-	}
-}
-
 func TestVersion(t *testing.T) {
 	t.Parallel()
 	out, err := execute(t, VersionCmd(newSvc(fakeLocator{}, &fakeEngine{}), "1.0.0"), "version", "--json")
@@ -159,15 +141,12 @@ func TestFlagCompletion(t *testing.T) {
 	}
 }
 
-// TestFlagsMatchTheEngine: aps new's flags are the scaffolding engine's options (scaffold.sh's command
-// line), minus --version and --help, which aps answers itself.
+// TestFlagsMatchTheEngine: aps new's flags are the scaffolding engine's options.
 func TestFlagsMatchTheEngine(t *testing.T) {
 	t.Parallel()
 	var inEngine []string
 	for _, o := range scaffolding.OptionNames() {
-		if o != "--version" && o != "--help" && o != "-h" {
-			inEngine = append(inEngine, strings.TrimPrefix(o, "--"))
-		}
+		inEngine = append(inEngine, strings.TrimPrefix(o, "--"))
 	}
 	var inCLI []string
 	for _, f := range ScaffoldFlags() {

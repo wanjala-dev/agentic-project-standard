@@ -25,8 +25,8 @@ Supporting files (read when you reach that step):
 - `stacks/<language>/RULES.md` (+ `stacks/python/addons/<addon>/RULES.md`): per-language and
   per-framework rules (Python, TypeScript, Go, Rust; Django, Celery, Postgres).
 - `TOOLS.md`: every tool the kit uses and its license.
-- `scaffold.sh` + `starter/` + `stacks/` + `ci/`: the starter kit. **Copy files from it instead of
-  writing them from scratch**, so every project starts identical (see Part 0).
+- `starter/` + `stacks/` + `ci/`: the starter kit, which `aps new` scaffolds from. **Scaffold from it
+  instead of writing files from scratch**, so every project starts identical (see Part 0).
 
 ---
 
@@ -56,30 +56,44 @@ wastes time, and the agent then follows ceremony nobody needs.
 | Security baseline (Part 2) | Secrets only | Yes | Yes + threat model ADR |
 
 Rules for profiles:
-- A prototype that turns out to matter gets **promoted**: re-run `scaffold.sh` (it never
+- A prototype that turns out to matter gets **promoted**: re-run `aps new` on it (it never
   overwrites) and work through the Service column. Don't let a prototype become a product by drift.
 - When unsure between two profiles, pick the higher one. Removing ceremony is easier than
   retrofitting architecture.
 
 ### Scaffold
 ```bash
-scaffold.sh                                   # interactive: language, add-ons, profile, CI, name
-scaffold.sh --lang python --addons django,celery,postgres --profile service ./svc
-scaffold.sh --lang typescript --ci gitlab ./web-api
-scaffold.sh --lang go --module github.com/acme/svc --ci buildkite ./svc
-scaffold.sh --lang rust --profile product ./engine
-scaffold.sh --lang go --addons postgres --deploy k8s ./svc   # + Kustomize manifests and a local k3d cluster
-scaffold.sh --framework django --deploy k8s ./svc             # Django + DRF + Celery + Valkey + Postgres
-scaffold.sh --framework flask --addons postgres ./api
-scaffold.sh --framework encore --deploy k8s ./svc             # Encore v2 (TypeScript), self-hosted
-scaffold.sh --framework react ./web                           # a frontend: React + Vite, same architecture, nginx image
-scaffold.sh --lang none ./anything            # common kit only
-scaffold.sh --iac opentofu ./infra            # an infrastructure repo: OpenTofu on AWS, keyless gate, OIDC plan/apply
-scaffold.sh --lang go --json --dry-run ./svc  # machine-readable plan, nothing written
+aps new                                       # interactive: language, add-ons, profile, CI, name
+aps new ./svc --lang python --addons django,celery,postgres --profile service
+aps new ./web-api --lang typescript --ci gitlab
+aps new ./svc --lang go --module github.com/acme/svc --ci buildkite
+aps new ./engine --lang rust --profile product
+aps new ./svc --lang go --addons postgres --deploy k8s      # + Kustomize manifests and a local k3d cluster
+aps new ./svc --framework django --deploy k8s               # Django + DRF + Celery + Valkey + Postgres
+aps new ./api --framework flask --addons postgres
+aps new ./svc --framework encore --deploy k8s               # Encore v2 (TypeScript), self-hosted
+aps new ./web --framework react                             # a frontend: React + Vite, same architecture, nginx image
+aps new ./anything --lang none                              # common kit only
+aps new ./infra --iac opentofu                              # an infrastructure repo: OpenTofu on AWS, keyless gate, OIDC plan/apply
+aps new ./svc --lang go --json --dry-run                    # machine-readable plan, nothing written
+aps new --help                                              # every option, what it brings, its default
 ```
-(`scaffold.sh` and `doctor.sh` are in this skill's directory: `${CLAUDE_SKILL_DIR}/scaffold.sh`. They run
-`aps`, the kit's Go implementation: a verified release, or a build from this checkout with Go 1.27+; if
-neither is available they say how to get it.) An agent asks the owner for language, add-ons, profile,
+`aps` is the kit's command-line tool and its only entry point; the kit is embedded in the binary. Check
+it first: `aps version` should print this skill's version (the `VERSION` file beside this one). If `aps`
+is missing or older, install it:
+```bash
+go install github.com/wanjala-dev/agentic-project-standard/cli/cmd/aps@latest   # with Go 1.27+
+```
+Without Go, download the release for your platform and check it before you run it (needs `gh`):
+```bash
+os=$(uname -s | tr '[:upper:]' '[:lower:]'); arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+gh release download --repo wanjala-dev/agentic-project-standard --pattern "aps_*_${os}_${arch}.tar.gz" --pattern checksums.txt
+shasum -a 256 --check --ignore-missing checksums.txt     # Linux: sha256sum --check --ignore-missing checksums.txt
+gh attestation verify aps_*_"${os}_${arch}".tar.gz --repo wanjala-dev/agentic-project-standard
+tar -xzf aps_*_"${os}_${arch}".tar.gz aps && mkdir -p ~/.local/bin && mv aps ~/.local/bin/   # or anywhere on PATH
+```
+
+An agent asks the owner for language, add-ons, profile,
 CI system and deploy target (or uses what they already said), then runs the flag form; `--json` gives it the list of
 copied and skipped files and the next steps. The scaffold **never overwrites existing files** (they
 are listed as skipped, to merge by hand) and **never brings back a file the project deleted** (listed as
@@ -356,7 +370,7 @@ Everything below is written by the scaffold and works without this plugin instal
 | Feature workflow | `.claude/commands/feature.md` (Claude Code: `/feature`) | Part 3 as steps: name it, find the module, plan in `docs/plans/<slug>.md`, stop for approval, then build test-first and run the gate. Not in `--iac` repos |
 | Decision record | `.claude/commands/adr.md` (Claude Code: `/adr`) | The next numbered ADR in `docs/adr/` from `docs/adr/template.md`, with an honest "Enforced by" line; before the code for contested or hard-to-undo decisions |
 | Pull request | `.claude/commands/pr.md` (Claude Code: `/pr`) | Refuses `main`, runs the gate, follows the AI-attribution line in `AGENTS.md`, opens a draft PR whose body says why, how, impact, verified and not verified |
-| Conformance | `doctor.sh [--json] [dir]` (plugin: `/agentic-project-standard:doctor`) | Pass/fail/warn per rule with a fix for each; also audits repos that were never scaffolded, and warns when a project is behind the standard's version (`.agentic-standard.json`) |
+| Conformance | `aps doctor [dir] [--json]` (plugin: `/agentic-project-standard:doctor`) | Pass/fail/warn per rule with a fix for each; also audits repos that were never scaffolded, and warns when a project is behind the standard's version (`.agentic-standard.json`) |
 
 Verify a hook by piping it a payload (examples in each script's header), never by its name. The
 other agents' configs wrap the same scripts. The self-test runs each config's command exactly as
