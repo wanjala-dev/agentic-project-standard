@@ -1073,7 +1073,8 @@ section_cli() {
     && ok "a release is downloaded, checked against its checksums.txt, cached and run (no Go needed)" || { bad "launcher: release download"; show_log; }
   "${gh_off[@]}" PATH="$nogo" APS_CACHE_DIR="$tmp/rel-cache" APS_RELEASE_BASE_URL="file:///nowhere" "$here/doctor.sh" "$p/released" >/dev/null 2>&1
   expect_exit "the cached release runs offline (doctor finds the unfilled AGENTS.md)" 1 $?
-  sed -i.bak 's/^./0/' "$rel/checksums.txt" && rm -f "$rel/checksums.txt.bak"
+  # Tamper with the checksum. Not with a hex digit: one time in sixteen it would be the digit already there.
+  sed -i.bak 's/^./z/' "$rel/checksums.txt" && rm -f "$rel/checksums.txt.bak"
   "${gh_off[@]}" APS_CACHE_DIR="$tmp/tampered-cache" APS_RELEASE_BASE_URL="file://$lr" "$here/scaffold.sh" --lang none "$p/tampered" >"$tmp/last.log" 2>&1; rs=$?
   [ "$rs" = 1 ] && grep -q 'does not match the release.s checksums.txt' "$tmp/last.log" && [ ! -e "$p/tampered" ] && [ ! -e "$tmp/tampered-cache/aps/checkout" ] \
     && ok "a release that doesn't match its checksum is refused, with no fallback to a build" || { bad "launcher: tampered release (exit $rs)"; show_log; }
