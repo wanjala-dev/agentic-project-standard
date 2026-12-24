@@ -25,7 +25,9 @@ Run one command, answer a few questions, and get a repo where the rules are **en
   from the lockfile. `--framework flask` gives a lean app factory. `--framework encore` gives Encore v2
   (TypeScript), self-hosted only: no Encore Cloud, telemetry off, images you build and scan yourself.
   `--framework rails` (or `--lang ruby`) gives a Rails API laid out by bounded context, with
-  architecture tests that resolve Ruby constants the way Ruby does.
+  architecture tests that resolve Ruby constants the way Ruby does. `--framework react` gives a
+  frontend with the same architecture: components are the driving adapter and call use cases, the
+  network and browser storage stay behind ports, and nginx serves it under the same runtime contract.
 - **An API contract out of the box:** every web framework serves an OpenAPI 3 document at `/api/schema`
   and Swagger UI at `/api/docs/`, with Swagger UI's files served by the app (no CDN). Django generates
   the document from its views; Flask, Rails and Encore commit it (`openapi.json`), refuse requests that
@@ -77,6 +79,7 @@ agentic-project-standard/scaffold.sh --framework django --deploy k8s ./my-servic
 agentic-project-standard/scaffold.sh --framework flask --addons postgres ./my-api
 agentic-project-standard/scaffold.sh --framework encore --deploy k8s ./my-svc        # Encore v2, self-hosted
 agentic-project-standard/scaffold.sh --framework rails --deploy k8s ./my-api         # Rails API
+agentic-project-standard/scaffold.sh --framework react ./my-web                      # React frontend (Vite, nginx)
 agentic-project-standard/scaffold.sh --lang typescript --ci gitlab ./my-api
 agentic-project-standard/scaffold.sh --lang go --module github.com/me/svc --ci buildkite ./svc
 agentic-project-standard/scaffold.sh --lang go --addons postgres --deploy k8s ./svc   # + Kubernetes
@@ -164,7 +167,7 @@ it is caught. Raw results: [`evals/results/`](evals/results/).
 
 ## Changing the standard
 
-Change it here, then run `selftest/run.sh [core|security|python|django|flask|encore|ruby|typescript|go|rust|cli|deploy]` (each section
+Change it here, then run `selftest/run.sh [core|security|python|django|flask|encore|react|ruby|typescript|go|rust|cli|deploy]` (each section
 needs its toolchain; missing ones are skipped locally; `deploy` needs Docker and creates, then deletes, its
 own throwaway k3d cluster). CI runs every section with its toolchain, plus
 a zizmor audit of every workflow. Lessons from real projects land here, not only in the project.

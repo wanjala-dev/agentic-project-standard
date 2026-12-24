@@ -5,6 +5,40 @@ warns when a project is behind. To upgrade a project: read the entries since its
 scaffold (it never overwrites, and leaves out the kit files you deleted) and merge the files it lists as
 skipped, then update the version stamp.
 
+## 0.20.0
+- **New: `--framework react`, a frontend with the same architecture.** `scaffold.sh --framework react ./web`
+  gives a single-page app (React 19, Vite, Vitest with Testing Library) laid out like every backend the
+  kit scaffolds, with one substitution: the components are the driving adapter (architecture.md §9).
+  - **Modules** in `src/modules/<module>/{domain, application, infrastructure, presentation}` with a
+    public `index.ts`. `presentation/` (components and hooks) imports only its module's `application/`;
+    use cases return results and run in a unit test without a browser; `infrastructure/` holds the HTTP
+    and in-memory adapters that implement the ports; a shell (`src/app`, `src/main.tsx`) composes the
+    modules through their `index.ts`.
+  - **Enforced.** The TypeScript architecture tests now know the `presentation` layer and treat it as a
+    driving adapter, and keep React out of `domain/` and `application/`. `tests/architecture/shell.test.ts`
+    keeps the shell honest. ESLint refuses `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`,
+    `localStorage`, `sessionStorage`, `indexedDB` and `document.cookie` outside `infrastructure/` and
+    `shared_platform/`, and Node built-ins anywhere in `src/`. dependency-cruiser checks the same graph.
+  - **A sample module, `notes`,** through all four layers, with tests at each: the rule, the use cases on
+    a fake port, the HTTP adapter on a fake transport, and the screen driven by role and label. It runs
+    out of the box on its in-memory adapter and says so on screen; give it an API and it calls
+    `GET /notes` and `POST /notes`, the contract the Encore and Rails starters serve.
+  - **Runtime configuration, not build-time.** The app reads `/config.json` at startup. The container
+    writes it from `API_BASE_URL`; in development Vite serves `public/config.json` and proxies `/api`.
+    One build runs in every environment.
+  - **The image is nginx** (the official image on the stable branch, run as its non-root user on a
+    read-only root filesystem) and keeps the runtime contract: `/healthz` and `/readyz`, JSON request
+    logs with a request ID and the route, a clean stop, and a `migrate` command that does nothing and
+    exits 0, so one deploy pipeline fits a frontend. It adds security headers with a Content-Security-Policy,
+    caches hashed assets for good and never the page, and serves the app to a browser asking for a
+    page (client-side routes survive a reload) while anything else that isn't a file gets a 404.
+  - `--deploy k8s` and every CI option work as for any TypeScript project. `scripts/new-module.sh`
+    creates a `presentation/` folder when the project is a frontend.
+  - Not included, yours to add when you need them: a router, a styling system, a global store,
+    browser end-to-end tests.
+- `architecture.md` gains §9, "Frontends"; the architecture summary copied into each project names
+  `presentation` among the driving adapters.
+
 ## 0.19.0
 - **Django ships with Flower, the Celery monitoring UI.** It is a dependency of the Django starter and the
   image's fifth command: `python -m config.main flower` (locally `uv run python -m config.main flower`,

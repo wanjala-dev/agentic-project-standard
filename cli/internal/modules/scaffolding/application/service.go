@@ -76,9 +76,11 @@ anything already present is listed as SKIPPED so you can merge it by hand.
     --iac       opentofu: an infrastructure repo instead of an app (OpenTofu on AWS: live/<env> roots,
                 modules/, bootstrap/, policy/). Not combinable with --lang, --framework, --deploy or
                 --addons; CI is github or none. No Dockerfile, runtime contract or DDD docs.
-    --framework none | django | flask (python) | encore (typescript) | rails (ruby): a runnable app
+    --framework none | django | flask (python) | encore | react (typescript) | rails (ruby): a runnable app
                 django brings the postgres and celery add-ons, Valkey (Redis-compatible) and gunicorn;
                 encore is Encore v2, self-hosted (never Encore Cloud), with Express and Postgres;
+                react is a frontend: a single-page app (Vite) with the same module layout and
+                architecture tests, its components as the driving adapter, served by nginx;
                 rails is a Rails API on Postgres (Ruby is supported through Rails)
     --addons    comma list: celery, ai (python only), postgres (any); django = --framework django
     --no-ai     django without the ai add-on (pgvector, embeddings, LangGraph, a sample knowledge module)

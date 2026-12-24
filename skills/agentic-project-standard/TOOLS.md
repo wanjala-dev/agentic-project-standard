@@ -155,6 +155,11 @@ checks Gemfile.lock for known-vulnerable gems.
 | [swagger-ui-dist](https://github.com/swagger-api/swagger-ui) | Swagger UI's files, served by the app (installed beside the bundle, not bundled) | Apache-2.0 |
 | [golang-migrate](https://github.com/golang-migrate/migrate) | Applies Encore's SQL migrations when self-hosted (built from source with only the Postgres driver) | MIT |
 | distroless Node 26 (`gcr.io/distroless/nodejs26-debian13`) | Runtime base image for Encore services | Apache-2.0 |
+| React, React DOM | React: the user interface | MIT |
+| [Vite](https://github.com/vitejs/vite), `@vitejs/plugin-react` | React: development server and production build | MIT |
+| Testing Library (`react`, `dom`, `user-event`), jsdom | React: component tests, driven by role and label | MIT |
+| eslint-plugin-react-hooks | React: the rules of hooks | MIT |
+| [nginx](https://nginx.org) (official image, stable branch, Alpine) | React: serves the built files, as a non-root user | BSD-2-Clause |
 
 **Encore without Encore Cloud.** The CLI and SDK are open source and run with no account. This standard
 never uses Encore Cloud or the Encore Platform (both paid services): images are built with

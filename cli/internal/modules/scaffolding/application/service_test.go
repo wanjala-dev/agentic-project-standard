@@ -202,7 +202,7 @@ func TestScaffoldNotPorted(t *testing.T) {
 
 func TestScaffoldEveryStack(t *testing.T) {
 	dir := t.TempDir()
-	for _, args := range []string{"--lang go --module example.org/x/y", "--framework rails", "--framework encore --deploy k8s", "--lang rust --line-length 99", "--iac opentofu"} {
+	for _, args := range []string{"--lang go --module example.org/x/y", "--framework rails", "--framework encore --deploy k8s", "--framework react --deploy k8s", "--lang rust --line-length 99", "--iac opentofu"} {
 		r := scaffold(t, &fakeGit{}, dir, "", false, append(strings.Fields(args), "--json", "--dry-run", "p")...)
 		if r.code != 0 || !strings.Contains(r.stdout, `"dry_run": true`) {
 			t.Errorf("%s: exit %d %s%s", args, r.code, r.stdout, r.stderr)

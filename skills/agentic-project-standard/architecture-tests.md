@@ -288,7 +288,11 @@ and `mappers` where the layout has them).
 - **TypeScript:** `tests/architecture/` runs in Vitest. `scan.ts` is a comment- and string-aware
   import scanner (static, imports no app code). `boundaries.test.ts` enforces layout, domain
   purity, application ≠ infrastructure, thin driving adapters, public `index.ts` only between
-  modules, no module cycles and an innermost shared kernel. `scanner.test.ts` guards the scanner. `dependency-cruiser` adds a
+  modules, no module cycles and an innermost shared kernel. With `--framework react` the driving adapter
+  is `presentation/` (components and hooks), `shell.test.ts` keeps the application shell honest (it
+  imports modules only through `index.ts`, and no module imports it), and ESLint refuses the browser's
+  network and storage APIs outside `infrastructure/`: that rule is about a global being used, not a
+  file being imported, so it belongs to the linter. `scanner.test.ts` guards the scanner. `dependency-cruiser` adds a
   graph-level second check in CI.
 - **Go:** `internal/architecture/` uses `go/parser` (imports only) over `internal/modules/<m>/`.
   The same rules apply; a module's public API is its root package. The compiler already forbids

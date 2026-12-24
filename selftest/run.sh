@@ -2,7 +2,7 @@
 # Self-test for the standard. Scaffolds throwaway projects and proves that each claim holds:
 # the gate passes on a clean scaffold, planted problems are caught, and the hooks block what they say.
 #
-#   selftest/run.sh [all|core|security|python|django|flask|encore|ruby|typescript|go|rust|cli|iac|deploy]    (default: all)
+#   selftest/run.sh [all|core|security|python|django|flask|encore|react|ruby|typescript|go|rust|cli|iac|deploy]    (default: all)
 #
 # core     = scaffold options + agent hooks (needs git, jq)
 # security = pinned installer, secret scan, vulnerable-dependency scan, git commit hook (needs network)
@@ -691,6 +691,88 @@ section_encore() {
 }
 
 # ------------------------------------------------------------------------------------------
+section_react() {
+  echo "== react (--framework react: a single-page app on Vite, served by nginx)"
+  command -v npm >/dev/null 2>&1 || { skip "react (node/npm not installed)"; return; }
+  node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 26 ? 0 : 1)' 2>/dev/null \
+    || { skip "react (needs Node 26+; found $(node --version 2>/dev/null || echo none))"; return; }
+  local p="$tmp/react"; scaffold --framework react --name demo "$p"; cd "$p" || return
+  grep -q "Scaffolded 'demo' (typescript/react," "$tmp/scaffold.log" && ok "--framework react means TypeScript" || bad "react implies typescript"
+  [ -f src/main.tsx ] && [ -f src/app/composition.ts ] && [ -f src/modules/notes/index.ts ] && [ -f src/modules/notes/domain/note.ts ] \
+    && [ -f src/modules/notes/application/ports/notes.ts ] && [ -f src/modules/notes/application/providers/index.ts ] && [ -f src/modules/notes/infrastructure/httpNotes.ts ] \
+    && [ -f src/modules/notes/presentation/NotesPage.tsx ] && [ -f src/modules/shared_kernel/index.ts ] && [ -f docker/nginx.conf ] && [ -x docker/entrypoint.sh ] \
+    && [ -f docs/architecture/frontend.md ] && [ -f .claude/rules/react.md ] && [ -f .claude/rules/typescript.md ] && [ ! -e src/main.ts ] && [ ! -e tsconfig.build.json ] \
+    && grep -q '<title>demo</title>' index.html \
+    && ok "the layout: a shell (main.tsx, app/), a module with domain, application, infrastructure and presentation, an nginx image; no Node server" || bad "react layout"
+  gitinit
+  info "node $(node --version), npm $(npm --version)"
+  quiet npm install --ignore-scripts --no-audit --no-fund && ok "npm install" || { bad "npm install"; show_log; return; }
+  quiet scripts/install-tools.sh || { bad "install-tools"; show_log; }
+  commit_all
+  gate_clean
+  quiet npm run -s build && [ -f dist/index.html ] && ls dist/assets/*.js >/dev/null 2>&1 && ok "vite build writes dist/ with hashed assets" || { bad "vite build"; show_log; }
+  rm -rf dist
+  quiet scripts/new-module.sh orders --domain && [ -d src/modules/orders/presentation ] && quiet scripts/check.sh \
+    && ok "new-module creates a module (with presentation/) that passes the whole gate" || { bad "new-module + gate"; show_log; }
+  rm -rf src/modules/orders
+
+  # The image: the runtime contract, then what a frontend adds to it.
+  image_contract demo:dev
+  if docker image inspect demo:dev >/dev/null 2>&1; then
+    local c="selftest-react-$$" port=$((20000 + RANDOM % 20000)) u asset got
+    u="localhost:$port"
+    http() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+    header() { curl -sI "${@:2}" | tr -d '\r' | grep -i "^$1:" | cut -d' ' -f2-; }
+    docker run -d --name "$c" --read-only --tmpfs /tmp --cap-drop ALL -e API_BASE_URL=https://api.example.com/v1 -p "127.0.0.1:$port:8080" demo:dev >/dev/null \
+      && cleanups=("docker rm -f $c" ${cleanups[@]+"${cleanups[@]}"})
+    for _ in $(seq 1 50); do [ "$(http "$u/healthz")" = 200 ] && break; sleep 0.2; done
+    [ "$(curl -s "$u/config.json")" = '{"apiBaseUrl":"https://api.example.com/v1"}' ] && [ "$(header cache-control "$u/config.json")" = no-store ] \
+      && ok "the image serves its runtime configuration from the environment at /config.json, never cached" || bad "runtime config: $(curl -s "$u/config.json")"
+    got="$(http "$u/") $(http -H 'Accept: text/html,application/xhtml+xml' "$u/orders/42") $(http -H 'Accept: application/json' "$u/orders/42") $(http -H 'Accept: text/html' "$u/assets/nope.js")"
+    [ "$got" = "200 200 404 404" ] && ok "a browser asking for a page gets the app (client-side routes survive a reload); anything else that isn't a file gets a 404" \
+      || bad "page routing: got '$got' (page, deep link as a browser, deep link as a script, missing asset)"
+    asset=$(curl -s "$u/" | grep -oE '/assets/[^"]+\.js' | head -1)
+    [ -n "$asset" ] && [ "$(http "$u$asset")" = 200 ] && [ "$(header cache-control "$u$asset")" = "public, max-age=31536000, immutable" ] && [ "$(header cache-control "$u/")" = no-cache ] \
+      && ok "hashed assets are cached for good; the page itself is never cached" || bad "cache headers (asset: ${asset:-none})"
+    header content-security-policy "$u/" | grep -q "default-src 'self'" && [ "$(header x-content-type-options "$u$asset")" = nosniff ] && [ "$(header x-frame-options "$u/nope")" = DENY ] \
+      && ok "security headers on every response: page, asset and 404 (the CSP allows scripts and styles from this origin only)" || bad "security headers"
+    [ "$(header x-request-id -H 'X-Request-ID: abc-123' "$u/")" = abc-123 ] && header x-request-id -H 'X-Request-ID: not valid"}' "$u/" | grep -qE '^[0-9a-f]{32}$' \
+      && ok "a valid X-Request-ID is kept and returned; an invalid one is replaced" || bad "request IDs"
+    docker stop -t 15 "$c" >/dev/null
+    docker logs "$c" 2>&1 | jq -es 'length > 3 and all(.[]; type == "object")
+        and any(.[]; .msg == "request" and .route == "/assets/*" and (.duration_ms | type) == "number" and (.request_id | length) > 0)
+        and (any(.[]; .route == "/healthz") | not) and (tostring | contains("orders/42") | not)' >/dev/null \
+      && ok "every log line is JSON; a request line has its ID, its route (never the raw path) and a duration; health probes aren't logged" \
+      || { bad "request logs"; docker logs "$c" 2>&1 | head -5; }
+    docker rm -f "$c" >/dev/null
+    docker run --rm --read-only --tmpfs /tmp --cap-drop ALL -e 'API_BASE_URL=x","admin":"true' demo:dev >"$tmp/last.log" 2>&1
+    expect_exit "an API_BASE_URL that would break out of the config file is refused at startup" 2 $?
+  else skip "react image checks (the gate didn't build demo:dev)"; fi
+
+  # The frontend rules (docs/architecture/frontend.md): architecture tests for imports, lint for browser APIs.
+  local N=src/modules/notes A="npm run -s test:arch" L="npm run -s lint"
+  expect="presentation/x.ts:1 imports ../infrastructure/memoryNotes" plant "a component imports infrastructure" $N/presentation/x.ts \
+    $'import { memoryNotes } from \'../infrastructure/memoryNotes\';\nexport const y = memoryNotes;' $A
+  expect="presentation/x.ts:1 imports ../domain/note" plant "a component imports the domain (the application re-exports what it may name)" $N/presentation/x.ts \
+    $'import type { Note } from \'../domain/note\';\nexport type Y = Note;' $A
+  expect="no-restricted-globals" plant "a component calls fetch" $N/presentation/x.ts "export const load = () => fetch('/api/notes');" $L
+  expect="no-restricted-properties" plant "a component reads window.localStorage" $N/presentation/x.ts "export const token = () => window.localStorage.getItem('t');" $L
+  expect="no-restricted-globals" plant "a use case reads localStorage" $N/application/x.ts "export const token = () => localStorage.getItem('t');" $L
+  expect="application/x.ts:1 imports react" plant "a use case imports React" $N/application/x.ts $'import { useState } from \'react\';\nexport const y = useState;' $A
+  expect="domain/x.ts:1 imports react" plant "the domain imports React" $N/domain/x.ts $'import { useState } from \'react\';\nexport const y = useState;' $A
+  expect="src/app/x.ts:1 imports ../modules/notes/application/service" plant "the shell reaches past a module's index.ts" src/app/x.ts \
+    $'import { notesService } from \'../modules/notes/application/service\';\nexport const y = notesService;' $A
+  expect="presentation/x.ts:1 imports ../../../app/App" plant "a module imports the shell" $N/presentation/x.ts $'import { App } from \'../../../app/App\';\nexport const y = App;' $A
+  expect="no-restricted-imports" plant "a Node built-in in browser code" $N/infrastructure/x.ts $'import { readFileSync } from \'node:fs\';\nexport const y = readFileSync;' $L
+  printf "export const load = () => fetch('/api/notes');\n" > $N/infrastructure/ok.ts
+  quiet $L && ok "fetch is allowed where it belongs: a module's infrastructure" || { bad "fetch refused in infrastructure"; show_log; }
+  rm -f $N/infrastructure/ok.ts
+  plant "type error (strict tsc)"              src/modules/shared_kernel/x.ts "export const n: number = 'one';" scripts/check.sh types
+  expect="says what is wrong with an empty note" plant_edit "a use case that stops applying the domain's rule fails the component test" $N/application/service.ts \
+    's/if \(!parsed\.ok\) return parsed;/if (!parsed.ok) return { ok: true, note: await gateway.add(input) };/' npm run -s test
+  plant "untested code below the coverage floor" src/modules/shared_kernel/calc.ts "$(for i in 1 2 3 4 5 6; do printf 'export function tier%s(n: number): number {\n  if (n > 3) return 1;\n  if (n > 2) return 2;\n  if (n > 1) return 3;\n  return 4;\n}\n' "$i"; done)" scripts/check.sh test
+  cd "$here" || return
+}
 section_ruby() {
   echo "== ruby (--framework rails: Rails API on Postgres)"
   ruby -e 'exit(Gem::Version.new(RUBY_VERSION) >= Gem::Version.new("4.0") ? 0 : 1)' 2>/dev/null \
@@ -1152,9 +1234,9 @@ section_cli() {
 
 which="${1:-all}"
 case "$which" in
-  all) section_core; section_security; section_python; section_django; section_flask; section_encore; section_ruby; section_typescript; section_go; section_rust; section_cli; section_iac; section_deploy ;;
-  core|security|python|django|flask|encore|ruby|typescript|go|rust|cli|iac|deploy) "section_$which" ;;
-  *) echo "usage: $0 [all|core|security|python|django|flask|encore|ruby|typescript|go|rust|cli|iac|deploy]"; exit 2 ;;
+  all) section_core; section_security; section_python; section_django; section_flask; section_encore; section_react; section_ruby; section_typescript; section_go; section_rust; section_cli; section_iac; section_deploy ;;
+  core|security|python|django|flask|encore|react|ruby|typescript|go|rust|cli|iac|deploy) "section_$which" ;;
+  *) echo "usage: $0 [all|core|security|python|django|flask|encore|react|ruby|typescript|go|rust|cli|iac|deploy]"; exit 2 ;;
 esac
 echo
 if [ "$fails" -eq 0 ]; then echo "SELFTEST PASSED ($skips skipped)"; else echo "SELFTEST FAILED: $fails check(s), $skips skipped"; exit 1; fi

@@ -22,6 +22,11 @@ Where a stack differs: **Encore**'s runtime wraps each request in a trace span a
 the request ID. **Rails** keeps and returns `X-Request-ID` (`ActionDispatch::RequestId`) and tags every
 line with it, and logs each request as Rails' own Started/Completed lines. **Django**: a Celery task queued
 while serving a request runs under that request's ID (`config/celery.py`); other tasks get their own.
+**React**: the process is nginx serving built files (`docker/nginx.conf`). It listens on `PORT` on every
+interface, `/readyz` answers as soon as nginx does (there is no dependency to wait for), and `migrate`
+does nothing and exits 0. Configuration reaches the app as `/config.json`, which the entrypoint writes
+from the environment at startup. The stop signal is SIGQUIT (set in the image), on which nginx finishes
+in-flight requests. Its own warnings and errors, if any, are nginx's plain-text lines.
 
 ## Commands
 

@@ -10,7 +10,8 @@ paths:
 Stack defaults: Node (current LTS), TypeScript in its strictest practical mode, ESM, npm with a
 committed `package-lock.json` (`npm ci` in CI), ESLint (`typescript-eslint` strict-type-checked)
 + Prettier, Vitest, dependency-cruiser. Layout: `src/modules/<module>/{index.ts, application,
-domain, infrastructure, api}`; `index.ts` is the module's only public API.
+domain, infrastructure, api}` (in a frontend, `presentation` in place of `api`); `index.ts` is the
+module's only public API.
 
 1. **Strict compiler, no escape hatches.** `strict` plus `noUncheckedIndexedAccess`,
    `exactOptionalPropertyTypes`, `noImplicitOverride` and `useUnknownInCatchVariables`

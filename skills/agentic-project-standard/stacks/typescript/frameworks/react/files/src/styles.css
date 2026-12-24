@@ -1,0 +1,44 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+body {
+  margin: 0 auto;
+  max-width: 40rem;
+  padding: 2rem 1rem;
+}
+
+form {
+  display: flex;
+  gap: 0.5rem;
+  align-items: end;
+}
+
+label {
+  display: block;
+  font-weight: 600;
+}
+
+input {
+  flex: 1;
+  font: inherit;
+  padding: 0.4rem 0.6rem;
+}
+
+button {
+  font: inherit;
+  padding: 0.4rem 1rem;
+}
+
+time {
+  color: GrayText;
+  font-size: 0.85em;
+  margin-left: 0.5rem;
+}
+
+.banner {
+  border-left: 4px solid Highlight;
+  padding: 0.5rem 0.75rem;
+}

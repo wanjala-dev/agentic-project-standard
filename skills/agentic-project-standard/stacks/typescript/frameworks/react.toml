@@ -1,0 +1,18 @@
+# React: a single-page app built with Vite, laid out by Explicit Architecture, served by nginx.
+schema = 1
+description = "React framework: Vite, modules with domain/application/infrastructure/presentation, an nginx image"
+tree = "files"
+executable = ["docker/*.sh"]
+lang = "typescript"
+# The app runs in a browser and nginx serves it, so the stack's Node server and its build go.
+omit = ["src/main.ts", "tests/main.test.ts", "tsconfig.build.json"]
+files = [{ src = "RULES.md", dest = ".claude/rules/react.md" }]
+
+[[requires]]
+when = { lang_not = ["", "typescript"] }
+error = "--framework react needs --lang typescript"
+
+[[transform]]
+files = ["index.html"]
+replace = "__PROJECT_NAME__"
+with = "${name}"
