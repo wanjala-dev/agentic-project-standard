@@ -23,6 +23,11 @@ drop_lines_containing = "components/celery"
 [[transform]]
 files = ["deploy/k8s/overlays/*/kustomization.yaml"]
 when = { framework_not = "django" }
+drop_lines_containing = "components/flower"
+
+[[transform]]
+files = ["deploy/k8s/overlays/*/kustomization.yaml"]
+when = { framework_not = "django" }
 drop_lines_containing = "components/django"
 
 [[transform]]

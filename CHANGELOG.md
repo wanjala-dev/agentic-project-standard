@@ -5,6 +5,25 @@ warns when a project is behind. To upgrade a project: read the entries since its
 scaffold (it never overwrites, and leaves out the kit files you deleted) and merge the files it lists as
 skipped, then update the version stamp.
 
+## 0.19.0
+- **Django ships with Flower, the Celery monitoring UI.** It is a dependency of the Django starter and the
+  image's fifth command: `python -m config.main flower` (locally `uv run python -m config.main flower`,
+  then http://localhost:5555). Flower shows task arguments and results and can control workers, so it
+  never starts open to a network:
+  - with `FLOWER_BASIC_AUTH=user:password` (or Flower's OAuth options) it listens on `HOST`;
+  - without credentials it starts only under local settings, and then on 127.0.0.1 whatever `HOST` says;
+    under any other settings module the command logs why and exits 2;
+  - it is read-only (no revoke, no worker shutdown) unless `FLOWER_READ_ONLY=false`.
+  `/healthcheck` and `/metrics` answer without credentials (that is Flower's behaviour): keep the port off
+  the internet.
+- **`--deploy k8s`: Flower runs in the local cluster,** as the component `deploy/k8s/components/flower-local`
+  (Deployment, Service, NetworkPolicy, and credentials in a Secret only its pod reads). Reach it with the
+  new `scripts/k8s.sh flower [port]`. It is not in the prod overlay: running it there is a decision about
+  who may see task data, and the component's header says how.
+- To get it in an existing Django project: `uv add 'flower>=2.2,<3'`, copy the `flower` command and
+  `flower_argv` from the kit's `config/main.py`, and re-run the scaffold for the Kubernetes component (add
+  it to `overlays/local/kustomization.yaml`, and `flower` to `app_tier` in `scripts/k8s.sh`).
+
 ## 0.18.1
 - **Fixed: the Python import scanner missed a layer imported by name.** `from components.billing import
   infrastructure` was recorded as an import of `components.billing`, so the rules that read the layer from

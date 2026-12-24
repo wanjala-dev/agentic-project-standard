@@ -10,6 +10,7 @@ components:
   - ../../components/postgres-local
   - ../../components/valkey-local
   - ../../components/celery
+  - ../../components/flower-local
   - ../../components/django-local
   - ../../components/encore
   - ../../components/encore-local

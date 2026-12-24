@@ -8,7 +8,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.db import DatabaseError
 from django.test import Client
 
-from config.main import main
+from config.main import flower_argv, main
 from config.settings.base import database_from_url
 from config.telemetry import ROUTE_KEY, RequestTelemetry
 
@@ -40,6 +40,28 @@ def test_migrate_command_runs():
 
 def test_unknown_command_fails():
     assert main(["nope"]) == 2
+
+
+PROD = {"DJANGO_SETTINGS_MODULE": "config.settings.prod", "HOST": "0.0.0.0"}  # noqa: S104 - the image's own value
+
+
+def test_flower_refuses_to_start_without_credentials_outside_local_settings(monkeypatch):
+    assert flower_argv(PROD) is None
+    monkeypatch.delenv("FLOWER_BASIC_AUTH", raising=False)
+    monkeypatch.delenv("FLOWER_AUTH", raising=False)
+    assert main(["flower"]) == 2  # the tests run under config.settings.test, which is not local
+
+
+def test_flower_without_credentials_listens_on_loopback_only():
+    local = {"DJANGO_SETTINGS_MODULE": "config.settings.local", "HOST": "0.0.0.0"}  # noqa: S104
+    assert flower_argv(local) == ["flower", "--address=127.0.0.1", "--read_only=true"]
+    assert flower_argv({}) == ["flower", "--address=127.0.0.1", "--read_only=true"]
+
+
+def test_flower_with_credentials_listens_on_host_and_is_read_only_unless_told_otherwise():
+    with_auth = {**PROD, "FLOWER_BASIC_AUTH": "ops:a-long-password"}
+    assert flower_argv(with_auth) == ["flower", "--address=0.0.0.0", "--read_only=true"]
+    assert flower_argv({**with_auth, "FLOWER_READ_ONLY": "false"}) == ["flower", "--address=0.0.0.0"]
 
 
 def test_database_url_parsing():

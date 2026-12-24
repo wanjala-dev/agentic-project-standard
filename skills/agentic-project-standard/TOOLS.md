@@ -89,6 +89,7 @@ Used only by `.github/workflows/release.yml`, on a version tag. Pinned there by 
 | [swagger-ui-dist](https://github.com/swagger-api/swagger-ui) | Flask and Rails: Swagger UI's files, fetched by `scripts/swagger_ui.{py,rb}` at a pinned version, checked against the npm registry's SHA-512 integrity, served by the app | Apache-2.0 (its LICENSE and NOTICE ship with the files) |
 | gunicorn | WSGI server | MIT |
 | Celery, kombu, redis-py | Background tasks, broker client | BSD-3-Clause / MIT |
+| [Flower](https://github.com/mher/flower) | Django: the Celery monitoring UI (`python -m config.main flower`) | BSD-3-Clause |
 | psycopg | Postgres driver | LGPL-3.0 (used unmodified as a library: no conditions on your code) |
 | boto3 | S3 client | Apache-2.0 |
 | django-stubs, djangorestframework-stubs, pytest-django | Types and tests | MIT / BSD |

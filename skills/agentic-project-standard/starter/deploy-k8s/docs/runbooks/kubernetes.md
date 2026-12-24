@@ -33,8 +33,9 @@ label:
 2. `migrate`: deletes the previous migrate Job (Jobs are immutable), applies the new one, and waits for it
    to complete. A failed migration stops the deploy and prints the Job's logs; the old web pods keep
    serving.
-3. The app: `web` (Deployment and Service), plus `worker` and `beat` for Django + Celery. Waits for each
-   rollout. Beat runs exactly one replica with the `Recreate` strategy, so two never overlap.
+3. The app: `web` (Deployment and Service), plus `worker`, `beat` and (local overlay only) `flower` for
+   Django + Celery. Waits for each rollout. Beat runs exactly one replica with the `Recreate` strategy, so
+   two never overlap.
 
 Your production pipeline should follow the same three phases.
 

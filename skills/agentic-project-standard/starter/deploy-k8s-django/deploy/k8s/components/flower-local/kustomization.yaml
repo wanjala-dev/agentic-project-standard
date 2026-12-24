@@ -1,0 +1,14 @@
+# Flower, the Celery monitoring UI, for the local cluster: the same image as web, started with `flower`.
+# Reach it with scripts/k8s.sh flower (user "local", password "local-only": a throwaway local cluster only).
+#
+# Not in the prod overlay. To run it there, copy flower.yaml into a component of your own, create Secret
+# "__K8S_NAME__-flower" (FLOWER_BASIC_AUTH=user:password) from your secret manager, and put an
+# authenticating proxy or a NetworkPolicy in front: /healthcheck and /metrics answer without credentials.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - flower.yaml
+secretGenerator:
+  - name: __K8S_NAME__-flower
+    literals:
+      - FLOWER_BASIC_AUTH=local:local-only

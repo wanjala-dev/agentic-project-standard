@@ -1,0 +1,95 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: __K8S_NAME__-flower
+  labels:
+    app.kubernetes.io/name: __K8S_NAME__
+    app.kubernetes.io/component: flower
+spec:
+  selector:
+    app.kubernetes.io/name: __K8S_NAME__
+    app.kubernetes.io/component: flower
+  ports:
+    - { name: http, port: 5555, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: __K8S_NAME__-flower
+  labels:
+    app.kubernetes.io/name: __K8S_NAME__
+    app.kubernetes.io/component: flower
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: __K8S_NAME__
+      app.kubernetes.io/component: flower
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: __K8S_NAME__
+        app.kubernetes.io/component: flower
+    spec:
+      serviceAccountName: __K8S_NAME__
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: flower
+          image: app
+          args: [flower]
+          ports:
+            - { name: http, containerPort: 5555 }
+          env:
+            # Flower keeps finished tasks in memory (100 000 by default): bound it, so a busy queue can't
+            # grow the pod past its memory limit.
+            - { name: FLOWER_MAX_TASKS, value: "10000" }
+          envFrom:
+            - configMapRef: { name: __K8S_NAME__-config }
+            - secretRef: { name: __K8S_NAME__-secrets, optional: true }
+            # Only this pod gets Flower's credentials. Without them the command refuses to start.
+            - secretRef: { name: __K8S_NAME__-flower }
+          # /healthcheck answers without credentials and touches neither the broker nor a worker, so a
+          # broker outage doesn't restart the pod.
+          readinessProbe:
+            httpGet: { path: /healthcheck, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthcheck, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests: { cpu: 20m, memory: 160Mi }   # about 135 MiB idle: Django's settings and the Celery app are loaded
+            limits: { cpu: 250m, memory: 384Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 16Mi }
+---
+# Flower takes HTTP from pods in this namespace only (and from scripts/k8s.sh flower, a port-forward).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: __K8S_NAME__-flower-ingress
+  labels:
+    app.kubernetes.io/component: flower
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: __K8S_NAME__
+      app.kubernetes.io/component: flower
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - { protocol: TCP, port: 5555 }
